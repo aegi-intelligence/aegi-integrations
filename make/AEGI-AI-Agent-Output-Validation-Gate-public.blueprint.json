@@ -1,0 +1,730 @@
+{
+  "name": "AEGI - AI Agent Output Validation Gate",
+  "flow": [
+    {
+      "id": 1,
+      "module": "json:CreateJSON",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "records": [
+          {
+            "id": "agent-001",
+            "action": "process_order",
+            "amount": 150
+          },
+          {
+            "id": "agent-002",
+            "action": "update_inventory",
+            "amount": 25
+          },
+          {
+            "id": "agent-003",
+            "action": "generate_report",
+            "amount": 50
+          }
+        ],
+        "requiredFields": [
+          "id",
+          "action",
+          "amount"
+        ],
+        "strictMode": false,
+        "options": {
+          "checkDuplicates": true,
+          "uniqueField": "id",
+          "allowEmptyStrings": false,
+          "fieldTypes": {
+            "id": "string",
+            "action": "string",
+            "amount": "number"
+          }
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0
+        },
+        "restore": {
+          "parameters": {
+            "type": {
+              "label": "AEGI Validation Request"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "type",
+            "label": "Data structure",
+            "type": "udt",
+            "required": true
+          },
+          {
+            "name": "space",
+            "label": "Indentation",
+            "type": "select",
+            "advanced": true,
+            "validate": {
+              "enum": [
+                "tab",
+                "2",
+                "4"
+              ]
+            }
+          }
+        ],
+        "expect": [
+          {
+            "name": "records",
+            "type": "array",
+            "spec": {
+              "type": "collection",
+              "spec": [
+                {
+                  "name": "id",
+                  "type": "text"
+                },
+                {
+                  "name": "action",
+                  "type": "text"
+                },
+                {
+                  "name": "amount",
+                  "type": "number"
+                }
+              ]
+            },
+            "label": "Records"
+          },
+          {
+            "name": "requiredFields",
+            "type": "array",
+            "spec": {
+              "type": "text"
+            },
+            "label": "Required fields"
+          },
+          {
+            "name": "strictMode",
+            "type": "boolean",
+            "label": "Strict mode"
+          },
+          {
+            "name": "options",
+            "type": "collection",
+            "spec": [
+              {
+                "name": "checkDuplicates",
+                "type": "boolean",
+                "label": "Check duplicates"
+              },
+              {
+                "name": "uniqueField",
+                "type": "text",
+                "label": "Unique field"
+              },
+              {
+                "name": "allowEmptyStrings",
+                "type": "boolean",
+                "label": "Allow empty strings"
+              },
+              {
+                "name": "fieldTypes",
+                "type": "collection",
+                "spec": [
+                  {
+                    "name": "id",
+                    "type": "text",
+                    "label": "ID"
+                  },
+                  {
+                    "name": "action",
+                    "type": "text",
+                    "label": "Action"
+                  },
+                  {
+                    "name": "amount",
+                    "type": "text",
+                    "label": "Amount"
+                  }
+                ],
+                "label": "Field types"
+              }
+            ],
+            "label": "Options"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "module": "http:MakeRequest",
+      "version": 4,
+      "parameters": {
+        "authenticationType": "apiKeyConnection"
+      },
+      "mapper": {
+        "url": "https://api.apify.com/v2/acts/aegi-intelligence~aegi-data-integrity-checker/run-sync-get-dataset-items",
+        "method": "post",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "contentType": "json",
+        "inputMethod": "jsonString",
+        "jsonStringBodyContent": "{{1.json}}",
+        "parseResponse": true,
+        "stopOnHttpError": true,
+        "allowRedirects": true,
+        "shareCookies": false,
+        "requestCompressedContent": true
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "AEGI API POST"
+        },
+        "restore": {
+          "parameters": {
+            "authenticationType": {
+              "mode": "chose",
+              "label": "API key",
+              "nested": [
+                {
+                  "name": "apiKeyAccount",
+                  "label": "Connection",
+                  "type": "account:http-v4-apikey",
+                  "required": true,
+                  "help": "Select a saved HTTP connection. Credentials and allowed service URLs are configured in the connection."
+                }
+              ]
+            }
+          },
+          "expect": {
+            "method": {
+              "mode": "chose",
+              "label": "POST"
+            },
+            "contentType": {
+              "mode": "chose",
+              "label": "application/json",
+              "nested": [
+                {
+                  "name": "inputMethod",
+                  "label": "Body input method",
+                  "type": "select",
+                  "default": "dataStructure",
+                  "required": true,
+                  "mappable": false,
+                  "options": [
+                    {
+                      "value": "dataStructure",
+                      "label": "Data structure",
+                      "description": "Define the JSON body with a data structure to map or enter values for each key. JSON reserved characters are escaped automatically.",
+                      "nested": [
+                        {
+                          "name": "bodyDataStructure",
+                          "label": "Body structure",
+                          "help": "Use a data structure to easily define the body of your request. JSON reserved characters placed within values will be escaped automatically.",
+                          "type": "udt",
+                          "required": true,
+                          "options": {
+                            "nested": {
+                              "store": "rpc://RpcUdtBodyDefinition",
+                              "domain": "expect"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "value": "jsonString",
+                      "label": "JSON string",
+                      "description": "Enter the JSON body as a raw text string. If values contain JSON reserved characters, you must escape them manually.",
+                      "nested": [
+                        {
+                          "name": "jsonStringBodyContent",
+                          "label": "Body content",
+                          "help": "Make sure to escape any JSON reserved characters placed within values.",
+                          "type": "text",
+                          "required": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "inputMethod": {
+              "mode": "chose",
+              "label": "JSON string",
+              "nested": [
+                {
+                  "name": "jsonStringBodyContent",
+                  "label": "Body content",
+                  "help": "Make sure to escape any JSON reserved characters placed within values.",
+                  "type": "text",
+                  "required": true
+                }
+              ]
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "authenticationType",
+            "label": "Authentication type",
+            "placeholder": "Select authentication type",
+            "type": "select",
+            "required": true,
+            "mappable": false,
+            "validate": {
+              "enum": [
+                "noAuth",
+                "apiKeyConnection",
+                "basicAuthConnection",
+                "oAuth",
+                "apiKey",
+                "basicAuth"
+              ]
+            }
+          },
+          {
+            "name": "apiKeyAccount",
+            "label": "Connection",
+            "type": "account:http-v4-apikey",
+            "required": true
+          },
+          {
+            "name": "tlsType",
+            "label": "Transport layer security (TLS)",
+            "placeholder": "Select TLS type",
+            "type": "select",
+            "advanced": true,
+            "mappable": false,
+            "validate": {
+              "enum": [
+                "mTls",
+                "tls"
+              ]
+            }
+          },
+          {
+            "name": "proxyKeychain",
+            "label": "Proxy",
+            "type": "keychain:proxy",
+            "advanced": true
+          }
+        ],
+        "expect": [
+          {
+            "name": "url",
+            "label": "URL",
+            "type": "url",
+            "required": true
+          },
+          {
+            "name": "method",
+            "label": "Method",
+            "type": "select",
+            "required": true,
+            "default": "get",
+            "validate": {
+              "enum": [
+                "get",
+                "head",
+                "post",
+                "put",
+                "patch",
+                "delete",
+                "options"
+              ]
+            }
+          },
+          {
+            "name": "headers",
+            "label": "Headers",
+            "type": "array",
+            "labels": {
+              "add": "Add a header"
+            },
+            "spec": {
+              "name": "header",
+              "label": "Header",
+              "type": "collection",
+              "spec": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "text",
+                  "required": true,
+                  "validate": {
+                    "pattern": "^[-!#$%&'*+.^_`|~0-9A-Za-z]+$"
+                  }
+                },
+                {
+                  "name": "value",
+                  "label": "Value",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "name": "queryParameters",
+            "label": "Query parameters",
+            "type": "array",
+            "labels": {
+              "add": "Add a parameter"
+            },
+            "spec": {
+              "name": "queryParameter",
+              "label": "Parameter",
+              "type": "collection",
+              "spec": [
+                {
+                  "name": "name",
+                  "label": "Name",
+                  "type": "text",
+                  "required": true
+                },
+                {
+                  "name": "value",
+                  "label": "Value",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          {
+            "name": "contentType",
+            "label": "Body content type",
+            "placeholder": "Select body content type",
+            "type": "select",
+            "mappable": false,
+            "validate": {
+              "enum": [
+                "json",
+                "multipart",
+                "urlEncoded",
+                "custom"
+              ]
+            }
+          },
+          {
+            "name": "inputMethod",
+            "label": "Body input method",
+            "type": "select",
+            "default": "dataStructure",
+            "required": true,
+            "mappable": false,
+            "validate": {
+              "enum": [
+                "dataStructure",
+                "jsonString"
+              ]
+            }
+          },
+          {
+            "name": "jsonStringBodyContent",
+            "label": "Body content",
+            "type": "text",
+            "required": true
+          },
+          {
+            "name": "parseResponse",
+            "label": "Parse response",
+            "type": "boolean",
+            "required": true,
+            "default": true
+          },
+          {
+            "name": "paginationType",
+            "label": "Pagination type",
+            "placeholder": "Select pagination type",
+            "type": "select",
+            "mappable": false,
+            "validate": {
+              "enum": [
+                "offsetBased",
+                "pageBased",
+                "urlBased",
+                "tokenBased"
+              ]
+            }
+          },
+          {
+            "name": "stopOnHttpError",
+            "label": "Return error if HTTP request fails",
+            "type": "boolean",
+            "required": true,
+            "advanced": true,
+            "default": true
+          },
+          {
+            "name": "timeout",
+            "label": "Timeout",
+            "type": "uinteger",
+            "advanced": true,
+            "default": 40,
+            "validate": {
+              "min": 1,
+              "max": 300
+            }
+          },
+          {
+            "name": "allowRedirects",
+            "label": "Allow redirects",
+            "type": "boolean",
+            "required": true,
+            "advanced": true,
+            "default": true
+          },
+          {
+            "name": "shareCookies",
+            "label": "Share cookies with other HTTP modules",
+            "type": "boolean",
+            "required": true,
+            "default": false,
+            "advanced": true
+          },
+          {
+            "name": "requestCompressedContent",
+            "label": "Request compressed content",
+            "type": "boolean",
+            "required": true,
+            "default": true,
+            "advanced": true
+          }
+        ],
+        "interface": [
+          {
+            "name": "data",
+            "label": "Data",
+            "type": "any"
+          },
+          {
+            "name": "statusCode",
+            "label": "Status Code",
+            "type": "number"
+          },
+          {
+            "name": "headers",
+            "label": "Headers",
+            "type": "collection",
+            "spec": [
+              {
+                "name": "content-length",
+                "label": "Content-Length",
+                "type": "text"
+              },
+              {
+                "name": "content-encoding",
+                "label": "Content-Encoding",
+                "type": "text"
+              },
+              {
+                "name": "content-type",
+                "label": "Content-Type",
+                "type": "text"
+              },
+              {
+                "name": "server",
+                "label": "Server",
+                "type": "text"
+              },
+              {
+                "name": "cache-control",
+                "label": "Cache-Control",
+                "type": "text"
+              },
+              {
+                "name": "set-cookie",
+                "label": "Set-Cookie",
+                "type": "array",
+                "spec": {
+                  "type": "text"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "mapper": null,
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Validation Gate"
+        }
+      },
+      "routes": [
+        {
+          "flow": [
+            {
+              "id": 4,
+              "module": "json:CreateJSON",
+              "version": 1,
+              "parameters": {},
+              "filter": {
+                "name": "Authorize only complete PASS response",
+                "conditions": [
+                  [
+                    {
+                      "a": "{{2.statusCode}}",
+                      "o": "number:greaterorequal",
+                      "b": "200"
+                    },
+                    {
+                      "a": "{{2.statusCode}}",
+                      "o": "number:less",
+                      "b": "300"
+                    },
+                    {
+                      "a": "{{length(2.data)}}",
+                      "o": "number:equal",
+                      "b": "3"
+                    },
+                    {
+                      "a": "{{length(distinct(2.data; \"index\"))}}",
+                      "o": "number:equal",
+                      "b": "3"
+                    },
+                    {
+                      "a": "{{contains(map(2.data; \"index\"); 0)}}",
+                      "o": "boolean:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{contains(map(2.data; \"index\"); 1)}}",
+                      "o": "boolean:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{contains(map(2.data; \"index\"); 2)}}",
+                      "o": "boolean:equal",
+                      "b": "true"
+                    },
+                    {
+                      "a": "{{length(map(2.data; \"status\"; \"status\"; \"PASS\"))}}",
+                      "o": "number:equal",
+                      "b": "3"
+                    },
+                    {
+                      "a": "{{length(get(2.data; \"1.issues\"))}}",
+                      "o": "number:equal",
+                      "b": "0"
+                    },
+                    {
+                      "a": "{{length(get(2.data; \"2.issues\"))}}",
+                      "o": "number:equal",
+                      "b": "0"
+                    },
+                    {
+                      "a": "{{length(get(2.data; \"3.issues\"))}}",
+                      "o": "number:equal",
+                      "b": "0"
+                    }
+                  ]
+                ]
+              },
+              "mapper": {
+                "allowDownstream": true,
+                "operationMode": "SIMULATION",
+                "nextAction": "ALLOW"
+              },
+              "metadata": {
+                "designer": {
+                  "x": 900,
+                  "y": 0,
+                  "name": "Authorize Simulation",
+                  "messages": [
+                    {
+                      "category": "last",
+                      "severity": "warning",
+                      "message": "You're not using the data generated by this module. Consider removing it, or add module(s) after it."
+                    }
+                  ]
+                },
+                "restore": {
+                  "parameters": {
+                    "type": {
+                      "label": "AEGI Downstream Authorization"
+                    }
+                  }
+                },
+                "parameters": [
+                  {
+                    "name": "type",
+                    "label": "Data structure",
+                    "type": "udt",
+                    "required": true
+                  },
+                  {
+                    "name": "space",
+                    "label": "Indentation",
+                    "type": "select",
+                    "advanced": true,
+                    "validate": {
+                      "enum": [
+                        "tab",
+                        "2",
+                        "4"
+                      ]
+                    }
+                  }
+                ],
+                "expect": [
+                  {
+                    "name": "allowDownstream",
+                    "type": "boolean",
+                    "label": "Allow downstream"
+                  },
+                  {
+                    "name": "operationMode",
+                    "type": "text",
+                    "label": "Operation mode"
+                  },
+                  {
+                    "name": "nextAction",
+                    "type": "text",
+                    "label": "Next action"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "instant": false,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "autoCommitTriggerLast": true,
+      "sequential": false,
+      "slots": null,
+      "confidential": false,
+      "dataloss": false,
+      "dlq": false,
+      "freshVariables": false
+    },
+    "designer": {
+      "orphans": []
+    },
+    "notes": []
+  }
+}
