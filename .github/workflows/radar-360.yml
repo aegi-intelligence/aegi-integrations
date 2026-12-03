@@ -7,7 +7,7 @@ on:
     - cron: '17 6,18 * * *'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   issues: read
 concurrency:
   group: aegi-radar
@@ -22,6 +22,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 radar/radar.py
+      - name: Publish latest aggregate report
+        run: |
+          set -euo pipefail
+          python3 -m json.tool radar-report.json >/dev/null
+          cp radar-report.json radar/latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add radar/latest.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Update public radar aggregate report"
+          git pull --rebase origin main
+          git push origin HEAD:main
       - name: Retain evidence
         if: always()
         uses: actions/upload-artifact@v4
