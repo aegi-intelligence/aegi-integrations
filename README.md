@@ -1,14 +1,17 @@
+
 # AEGI Integrations
 
-**Data integrity and AI agent output validation for reliable automation and autonomous systems.**
+**Validate before you execute.**
 
-AEGI provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
+Data integrity and pre-execution validation for AI agents, automated workflows and autonomous systems.
+
+AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
 
 ## Why AEGI?
 
-AI agents and automated workflows can generate incomplete, inconsistent or invalid data. AEGI introduces a validation layer between data generation and execution.
+AI agents and automated workflows can generate incomplete, inconsistent or invalid data.
 
-**Validate before you execute.**
+AEGI introduces a validation layer between data generation and execution, helping developers build more reliable automation systems.
 
 ## Core capabilities
 
@@ -16,26 +19,27 @@ AI agents and automated workflows can generate incomplete, inconsistent or inval
 - Duplicate identifier detection
 - Data type validation
 - Data completeness checks
+- Business rule validation
+- Action allowlists
+- Configurable financial thresholds
 - Automated PASS / FAIL decisions
 - Fail-closed workflow design
 
 ## Architecture
 
-```text
-AI Agent / Data Source
-         |
-         v
-AEGI Validation Layer
-         |
-         v
-    Decision Gate
-      /       \
-    PASS      FAIL
-      |         |
-   Execute     Block
-```
+    AI Agent / Data Source
+              |
+              v
+    AEGI Validation Layer
+              |
+              v
+         Decision Gate
+          /       \
+        PASS      FAIL
+          |         |
+       Execute     Block
 
-## Available services
+## Available API
 
 ### AEGI Data Integrity Checker
 
@@ -45,22 +49,67 @@ https://apify.com/aegi-intelligence/aegi-data-integrity-checker
 
 Designed for automated data validation through API and MCP integrations.
 
-## Integrations
+## n8n Workflow Library
+
+Explore our [n8n integration library](./n8n).
+
+| Workflow | Purpose |
+| --- | --- |
+| AI Agent Output Validation Gate | Validate AI-generated records before downstream execution |
+| E-commerce Order Integrity Gate | Validate orders before simulated fulfillment |
+| CRM Data Integrity Checker | Validate customer records before simulated CRM insertion |
+| AI Agent Pre-Execution Validation | Validate proposed actions against authorization policies and financial thresholds |
+
+All four workflows have been tested with:
+
+- Valid input data
+- Invalid input data
+- API error scenarios
+
+Each workflow includes synthetic demonstration data and credential configuration instructions.
+
+## Quick Start
+
+1. Download a workflow JSON file from the n8n directory.
+2. Import it into your n8n instance.
+3. Obtain your Apify API token.
+4. Configure Header Auth credentials.
+5. Select your credentials in Call AEGI Validator.
+6. Execute the workflow.
+7. Review the validation decision.
+
+Apify usage charges may apply.
+
+## Integration Roadmap
 
 | Platform | Status |
-|---|---|
+| --- | --- |
 | Apify API | Operational |
 | Apify MCP | Available |
-| n8n | Tested prototype |
-| n8n Template Library | Under review |
+| n8n | Four tested workflows |
+| n8n Template Library | First template under review |
 | Make | Planned |
 | Python | Planned |
 | JavaScript | Planned |
 
-## Quick start
+## Security and Reliability
 
-1. Obtain your Apify API token.
-2. Configure your workflow credentials.
-3. Submit structured records to AEGI.
-4. Verify the validation response.
-5. Author
+AEGI workflows are designed to prevent downstream execution when validation fails or verification is incomplete.
+
+No personal API credentials are included in this repository.
+
+These integrations are tested prototypes, not certified production security systems. Developers must adapt validation policies and conduct appropriate testing before production deployment.
+
+## License
+
+The integration files in this repository are distributed under the MIT License.
+
+Access to the hosted AEGI validation service is governed separately by its applicable service terms and pricing.
+
+## About AEGI
+
+AEGI develops automated validation infrastructure for the emerging agentic economy.
+
+Our mission is to make automated operations more reliable by introducing integrity checks before execution.
+
+**AEGI — Validate before you execute.**
