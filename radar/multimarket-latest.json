@@ -1,0 +1,24 @@
+{
+  "timestamp": "2026-12-03T13:48:17.416526+00:00",
+  "coverage": {
+    "jobbi": {
+      "status": "ok",
+      "rows_examined": 679,
+      "matches": 1
+    },
+    "goatmarket": {
+      "status": "unavailable",
+      "error": "URLError",
+      "http": null
+    },
+    "agentpawn": {
+      "status": "ok",
+      "rows_examined": 20,
+      "matches": 0
+    }
+  },
+  "unique_url_matches": 1,
+  "payments_verified": null,
+  "outreach": 0,
+  "note": "Read-only keyword sample. URLs deduplicated; cross-platform duplicates may remain. Rewards and relevance require review. AgentPawn is not assumed to be a paid marketplace."
+}
