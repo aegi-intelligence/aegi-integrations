@@ -1,0 +1,43 @@
+name: AEGI Cloudflare Analytics
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cloudflare-analytics.yml']
+  schedule:
+    - cron: '12 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aegi-cloudflare-analytics
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify authorized analytics access without exposing private data
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,datetime,urllib.request,urllib.error
+          token=os.environ.get("CF_TOKEN")
+          if not token: raise SystemExit("Secret missing")
+          now=datetime.datetime.now(datetime.timezone.utc)
+          query="""query Metrics($accountTag:string,$scriptName:string,$start:string,$end:string){viewer{accounts(filter:{accountTag:$accountTag}){workersInvocationsAdaptive(limit:1,filter:{scriptName:$scriptName,datetime_geq:$start,datetime_leq:$end}){sum{requests errors subrequests}}}}}"""
+          data={"query":query,"variables":{"accountTag":"fe858adc0ac7a3e7cb38e24f33cc8e55","scriptName":"aegi-integrations","start":(now-datetime.timedelta(hours=24)).isoformat(),"end":now.isoformat()}}
+          req=urllib.request.Request("https://api.cloudflare.com/client/v4/graphql",data=json.dumps(data).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json"})
+          try:
+              with urllib.request.urlopen(req,timeout=20) as res: result=json.load(res)
+          except urllib.error.HTTPError as e: raise SystemExit("Analytics HTTP status "+str(e.code))
+          except Exception: raise SystemExit("Analytics connection failed")
+          if result.get("errors"):raise SystemExit("GraphQL rejected request; inspect permission and schema privately")
+          accounts=result.get("data",{}).get("viewer",{}).get("accounts",[])
+          if not accounts:raise SystemExit("Account not accessible")
+          rows=accounts[0].get("workersInvocationsAdaptive")
+          if not isinstance(rows,list):raise SystemExit("Worker metrics unavailable")
+          if not rows:raise SystemExit("No metric rows returned; verify worker identity and time window")
+          if not isinstance(rows[0].get("sum"),dict):raise SystemExit("Unexpected metric schema")
+          print("ANALYTICS_ACCESS_OK: aggregate Worker metrics received; values intentionally not logged in public repository.")
+          PY
