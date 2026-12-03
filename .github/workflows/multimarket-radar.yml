@@ -1,0 +1,27 @@
+name: AEGI Multimarket Radar
+on:
+  push:
+    branches: [main]
+    paths: ['radar/multimarket.py', '.github/workflows/multimarket-radar.yml']
+  schedule:
+    - cron: '53 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aegi-multimarket
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 radar/multimarket.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-multisource
+          path: market-multisource.json
+          retention-days: 7
+          if-no-files-found: warn
