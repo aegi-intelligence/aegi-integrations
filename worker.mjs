@@ -6,17 +6,22 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Contro
 const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
 const openapi={"openapi":"3.1.0","info":{"title":"AEGI Discovery","version":"0.3.1","description":"Experimental read-only capability matching. Catalog currently contains one curated provider. No execution, identity verification or payments."},"servers":[{"url":"https://aegi-integrations.malglaivecyril.workers.dev"}],"paths":{"/health":{"get":{"operationId":"health","responses":{"200":{"description":"Service status"}}}},"/catalog":{"get":{"operationId":"catalog","responses":{"200":{"description":"Curated services"}}}},"/discover":{"post":{"operationId":"discover","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","maxLength":1024},"records":{"type":"integer","minimum":1,"maximum":100000000},"max_cost_usd":{"type":"number","minimum":0},"protocols":{"type":"array","items":{"type":"string"}}}},"example":{"query":"JSON validation","records":1000,"max_cost_usd":2}}}},"responses":{"200":{"description":"Candidate results; unverified, no execution authorization"},"400":{"description":"Invalid request"},"413":{"description":"Body too large"}}}},"/match":{"post":{"operationId":"match","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","maxLength":1024},"records":{"type":"integer","minimum":1,"maximum":100000000},"max_cost_usd":{"type":"number","minimum":0},"protocols":{"type":"array","items":{"type":"string"}}}},"example":{"query":"JSON validation","records":1000,"max_cost_usd":2}}}},"responses":{"200":{"description":"Candidate results; unverified, no execution authorization"},"400":{"description":"Invalid request"},"413":{"description":"Body too large"}}}}}};
 const mcpTools=[{name:"get_paid_execution",description:"Get direct authenticated Apify execution instructions for AEGI data validation. This tool is free and does not execute or charge. Use the returned endpoint with your own Apify account and explicit budget authorization.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"discover_services",description:"Find candidate services for a functional need in the AEGI curated catalog. Currently one provider; no execution or payments.",inputSchema:{type:"object",required:["query"],properties:{query:{type:"string",maxLength:1024},records:{type:"integer",minimum:1},max_cost_usd:{type:"number",minimum:0},protocols:{type:"array",items:{type:"string"}}}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"list_services",description:"List curated service capabilities, endpoints and estimated prices.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}}];
+function conversion(req,stage,outcome){
+ const ua=req.headers.get("User-Agent")||"";
+ const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(ua)?"self_declared_control":"unattributed";
+ console.log(JSON.stringify({event:"conversion_stage",stage,outcome,source}));
+}
 async function mcp(req){
  const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return reply({error:"origin not allowed"},403);
- if(req.method!=="POST")return new Response(null,{status:405,headers:{Allow:"POST"}});
+ if(req.method!=="POST"){conversion(req,"mcp_transport","method_not_allowed");return new Response(null,{status:405,headers:{Allow:"POST"}});}
  const reader=req.body?.getReader();if(!reader)return reply({error:"body required"},400);
  let size=0;const chunks=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();return reply({error:"body too large"},413);}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
  let q;try{q=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Parse error"}},400);}
- const err=(code,message)=>reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});
+ const err=(code,message)=>{conversion(req,"mcp_protocol","error_"+code);return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
  if(!q||q.jsonrpc!=="2.0"||typeof q.method!=="string")return err(-32600,"Invalid request");
  if(q.id===undefined)return new Response(null,{status:202});
- const result=data=>reply({jsonrpc:"2.0",id:q.id,result:data});
+ const result=data=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success");return reply({jsonrpc:"2.0",id:q.id,result:data});};
  if(q.method==="initialize")return result({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-11-25",capabilities:{tools:{}},serverInfo:{name:"aegi-discovery",version:"0.4.0"}});
  if(q.method==="ping")return result({});
  if(q.method==="tools/list")return result({tools:mcpTools});
@@ -24,7 +29,7 @@ async function mcp(req){
  const name=q.params?.name;
  if(name==="get_paid_execution")return result({content:[{type:"text",text:JSON.stringify(paidExecution)}]});
  if(name==="list_services")return result({content:[{type:"text",text:JSON.stringify({services:catalog.map(s=>({...s,paid_execution:paidExecution}))})}]});
- if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json"}}));return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
+ if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json","User-Agent":req.headers.get("User-Agent")||""}}));return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
  return err(-32602,"Unknown tool");
  }
  return err(-32601,"Method not found");
@@ -39,7 +44,7 @@ async function handle(req){
  const file=path==="/market-data"?"market-latest.json":"multimarket-latest.json";
  try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/"+file,{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.timestamp)return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
  }
- if(req.method==="GET"&&path==="/execute")return reply(paidExecution);
+ if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply(paidExecution);}
  if(path==="/mcp")return mcp(req);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.0",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.0",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute"},verified:false,automatic_payments:false});
@@ -59,6 +64,7 @@ async function handle(req){
  if(budget!==undefined&&(typeof budget!=="number"||!Number.isFinite(budget)||budget<0))throw Error();
  if(n.protocols!==undefined&&(!Array.isArray(n.protocols)||n.protocols.some(p=>typeof p!=="string")))throw Error();
  const results=catalog.flatMap(s=>{if(n.protocols?.length&&!n.protocols.includes(s.protocol))return [];const words=tokens(s.title+" "+s.description+" "+s.keywords);const matched=[...terms].filter(t=>words.has(t));if(!matched.length)return [];const cost=(count*1000+50)/1000000;if(budget!==undefined&&cost>budget)return [];return [{id:s.id,score:matched.length/terms.size,matched_terms:matched,protocol:s.protocol,endpoint:s.endpoint,estimated_minimum_usd:cost,paid_execution:paidExecution,verified:false,execution_authorized:false}];}).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+ conversion(req,path==="/match"?"match":"discover",results.length?"candidate_found":"no_candidate");
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
