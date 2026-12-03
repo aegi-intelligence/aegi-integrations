@@ -18,6 +18,22 @@ Start with synthetic data. Compare a valid batch with a batch containing duplica
 
 Pricing: $0.001 per data integrity verification plus applicable Actor start charges (see the [current Apify listing](https://apify.com/aegi-intelligence/aegi-data-integrity-checker)). No subscription is implied by these integration files.
 
+## Direct API quick start
+
+For developers and AI agent builders who do not use n8n or Make, call the hosted validator directly. Set your own Apify API token in the environment; never commit it to source control.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  -X POST 'https://api.apify.com/v2/acts/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items' \
+  -H "Authorization: Bearer ${APIFY_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  --data '{"records":[{"id":"demo-1","action":"validate","amount":100}],"requiredFields":["id","action","amount"],"strictMode":false,"options":{"fieldTypes":{"id":"string","action":"string","amount":"number"}}}'
+```
+
+This synthetic example requests one verification. Usage charges may apply. HTTP success alone does not authorize downstream execution: require a complete response containing exactly one expected result with status PASS. For larger batches, verify completeness and correspondence to every submitted record; block on missing, invalid, ambiguous or failed results and transport errors. For production workflows, also inspect the run-level integrity summary and apply your own authorization policies.
+
+[View pricing and run interactively on Apify](https://apify.com/aegi-intelligence/aegi-data-integrity-checker).
+
 ## Why AEGI?
 
 AI agents and automated workflows can generate incomplete, inconsistent or invalid data.
