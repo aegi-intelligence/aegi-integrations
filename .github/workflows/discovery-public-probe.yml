@@ -1,0 +1,31 @@
+name: Public discovery probe
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/discovery-public-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send labeled test requests to public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://aegi-integrations.malglaivecyril.workers.dev
+          probe() { curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 20 -A 'AEGI-controlled-probe/1.0' "$@"; }
+          probe "$base/health" | tee /tmp/health.json
+          jq -e '.status == "ok"' /tmp/health.json
+          probe "$base/.well-known/aegi-discovery.json" | tee /tmp/manifest.json
+          jq -e '.name == "AEGI Discovery"' /tmp/manifest.json
+          probe "$base/catalog" | tee /tmp/catalog.json
+          jq -e '.services | length > 0' /tmp/catalog.json
+          probe -H 'Content-Type: application/json' --data '{"query":"JSON validation","records":1000,"max_cost_usd":2}' "$base/discover" | tee /tmp/discover.json
+          jq -e '.candidates | length > 0' /tmp/discover.json
+          probe -H 'Content-Type: application/json' --data '{"query":"JSON validation","records":1000,"max_cost_usd":2}' "$base/match" | tee /tmp/match.json
+          jq -e '.match.id == "aegi-intelligence/aegi-data-integrity-checker" and .match.execution_authorized == false' /tmp/match.json
+          probe -H 'Content-Type: application/json' --data '{"query":"JSON validation","records":1000,"max_cost_usd":0}' "$base/match" | tee /tmp/no-match.json
+          jq -e '.match == null' /tmp/no-match.json
