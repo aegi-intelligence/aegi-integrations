@@ -140,3 +140,12 @@ Experimental read-only capability discovery service (one curated provider; not a
 - Official MCP Registry identity: `io.github.aegi-intelligence/aegi-discovery`
 
 Clients may connect using Streamable HTTP, list the tools and call `discover_services` or `list_services`. Discovery is free of execution and payment side effects. Results are unverified candidates; the caller must independently verify suitability, authorization and actual cost before invoking a provider. Registration is disabled. A2A and ANP are not implemented.
+
+## Four-axis AEGI program
+
+- [Broadcast — machine-readable endpoint inventory](./broadcast/endpoints.json)
+- [Connect — dependency-free Python discovery client](./connect/discovery_client.py)
+- [Discovery — public read-only API](https://aegi-integrations.malglaivecyril.workers.dev/catalog)
+- [Intelligence — experimental evidence ledger](./intelligence/evidence.json)
+
+[Operational roadmap and evidence criteria](./strategy/FOUR-AXES.md). Controlled tests are not independent acquisition; paid conversion must be verified separately.
