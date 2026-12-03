@@ -1,3 +1,4 @@
+import { dashboard } from "./radar/dashboard.mjs";
 const catalog=[{id:"aegi-intelligence/aegi-data-integrity-checker",title:"JSON & AI Agent Data Validator — AEGI",description:"Validate JSON records, AI agent outputs and API responses; detect duplicate IDs, missing fields, invalid types and stale timestamps.",protocol:"mcp",endpoint:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",keywords:"data integrity schema validation workflow validation transaction validation",price_per_record_usd:0.001,minimum_start_usd:0.00005}];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
@@ -27,6 +28,10 @@ async function mcp(req){
 }
 async function handle(req){
  const path=new URL(req.url).pathname;
+ if(req.method==="GET"&&path==="/dashboard")return new Response(dashboard,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}});
+ if(req.method==="GET"&&path==="/radar-data"){
+ try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/latest.json",{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.topics||!d.coverage||!Number.isInteger(d.unique_signals))return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
+ }
  if(path==="/mcp")return mcp(req);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.0",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.0",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled"},verified:false,automatic_payments:false});
@@ -49,4 +54,4 @@ async function handle(req){
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
-export default {async fetch(req){const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
+export default {async fetch(req){const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
