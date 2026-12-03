@@ -1,0 +1,32 @@
+name: AEGI Active Broadcast
+on:
+  push:
+    branches: [main]
+    paths: ['broadcast/active_scan.py', '.github/workflows/active-broadcast.yml']
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: aegi-active-broadcast
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - name: Find recent public validation needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 broadcast/active_scan.py
+      - name: Retain report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: active-broadcast-report
+          path: active-broadcast-report.json
+          retention-days: 7
+          if-no-files-found: warn
