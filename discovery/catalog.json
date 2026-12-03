@@ -1,0 +1,20 @@
+[
+  {
+    "id": "aegi-intelligence/aegi-data-integrity-checker",
+    "title": "JSON & AI Agent Data Validator — AEGI",
+    "description": "Validate JSON records, AI agent outputs and API responses. Detect duplicate identifiers, missing fields, invalid data types and stale timestamps.",
+    "keywords": [
+      "data integrity",
+      "schema validation",
+      "workflow validation",
+      "transaction validation",
+      "duplicate IDs",
+      "structured output"
+    ],
+    "protocol": "mcp",
+    "endpoint": "https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",
+    "price_per_record_usd": "0.001",
+    "minimum_start_usd": "0.00005",
+    "pricing_note": "Published event prices; actual start fee depends on memory. Authentication and billing via Apify."
+  }
+]
