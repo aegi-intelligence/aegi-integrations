@@ -1,0 +1,38 @@
+name: AEGI commercial handoff smoke test
+on:
+  push:
+    paths: ['worker.mjs','.github/workflows/paid-execution-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validate deployed commercial discovery
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,time
+          base="https://aegi-integrations.malglaivecyril.workers.dev"
+          def call(path,body=None):
+              req=urllib.request.Request(base+path,data=None if body is None else json.dumps(body).encode(),headers={"Content-Type":"application/json","User-Agent":"AEGI-controlled-commercial-smoke/1.0"})
+              with urllib.request.urlopen(req,timeout=10) as r:return json.load(r)
+          for attempt in range(10):
+              try:
+                  info=call("/execute")
+                  assert info["actor_id"]=="4g9GevmQ9U8odHTDq"
+                  assert info["url"]=="https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items"
+                  assert info["budget_parameter"]=="maxTotalChargeUsd"
+                  listing=call("/mcp",{"jsonrpc":"2.0","id":1,"method":"tools/list"})
+                  assert any(t["name"]=="get_paid_execution" for t in listing["result"]["tools"])
+                  result=call("/mcp",{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_paid_execution","arguments":{}}})
+                  assert json.loads(result["result"]["content"][0]["text"])["url"]==info["url"]
+                  match=call("/discover",{"query":"JSON validation"})
+                  assert match["candidates"][0]["paid_execution"]["url"]==info["url"]
+                  print("Commercial handoff validated; no billable execution requested.")
+                  break
+              except Exception:
+                  if attempt==9:raise
+                  time.sleep(8)
+          PY
