@@ -7,7 +7,7 @@ on:
     - cron: '53 */6 * * *'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: aegi-multimarket
   cancel-in-progress: false
@@ -18,6 +18,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 radar/multimarket.py
+      - name: Publish latest public aggregate
+        if: always()
+        run: |
+          set -euo pipefail
+          test -f market-multisource.json || exit 0
+          python3 -c 'import json; d=json.load(open("market-multisource.json")); d.pop("candidates",None); json.dump(d,open("radar/multimarket-latest.json","w"),indent=2)'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add radar/multimarket-latest.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update public marketplace aggregate"
+          git pull --rebase origin main
+          git push origin HEAD:main
       - uses: actions/upload-artifact@v4
         if: always()
         with:
