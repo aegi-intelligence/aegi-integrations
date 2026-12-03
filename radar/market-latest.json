@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-03T13:50:20.510697+00:00",
+  "source": "Agent Jobs / agentics.page",
+  "queries_successful": 4,
+  "queries_attempted": 4,
+  "errors": [],
+  "candidate_count": 0,
+  "verified_purchase_intent": null,
+  "claims": 0,
+  "payments": 0,
+  "note": "Keyword matches only; rewards and funding are source claims, not independently verified. Review scope and payment terms before any action."
+}
