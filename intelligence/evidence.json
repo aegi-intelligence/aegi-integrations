@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-12-03",
+  "controlled_tests": [
+    {
+      "type": "external_http",
+      "run": "https://github.com/aegi-intelligence/aegi-integrations/actions/runs/47110332049",
+      "result": "success"
+    },
+    {
+      "type": "mcp_and_registry_publish",
+      "run": "https://github.com/aegi-intelligence/aegi-integrations/actions/runs/47110704319",
+      "result": "success"
+    }
+  ],
+  "independent_registry_listing": "unverified",
+  "independent_functional_interactions": null,
+  "independent_paid_conversions": null,
+  "notes": "null means unknown, not zero. Controlled tests do not count as external acquisition. Verify paid conversions using Apify records."
+}
