@@ -1,0 +1,16 @@
+{
+  "name": "AEGI Discovery",
+  "version": "0.4.0",
+  "status": "experimental",
+  "registry_identity": "io.github.aegi-intelligence/aegi-discovery",
+  "interfaces": {
+    "mcp": "https://aegi-integrations.malglaivecyril.workers.dev/mcp",
+    "openapi": "https://aegi-integrations.malglaivecyril.workers.dev/openapi.json",
+    "manifest": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/aegi-discovery.json",
+    "catalog": "https://aegi-integrations.malglaivecyril.workers.dev/catalog"
+  },
+  "provider": "https://apify.com/aegi-intelligence/aegi-data-integrity-checker",
+  "registry_publication": "workflow succeeded; independent listing verification pending",
+  "a2a": false,
+  "anp": false
+}
