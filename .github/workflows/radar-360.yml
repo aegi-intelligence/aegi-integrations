@@ -1,0 +1,32 @@
+name: AEGI Radar 360
+on:
+  push:
+    branches: [main]
+    paths: ['radar/radar.py', '.github/workflows/radar-360.yml']
+  schedule:
+    - cron: '17 6,18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: aegi-radar
+  cancel-in-progress: false
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test and scan public sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 radar/radar.py
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-report
+          path: radar-report.json
+          retention-days: 7
+          if-no-files-found: warn
