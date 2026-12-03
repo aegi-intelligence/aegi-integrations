@@ -32,6 +32,10 @@ async function handle(req){
  if(req.method==="GET"&&path==="/radar-data"){
  try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/latest.json",{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.topics||!d.coverage||!Number.isInteger(d.unique_signals))return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
  }
+ if(req.method==="GET"&&["/market-data","/multimarket-data"].includes(path)){
+ const file=path==="/market-data"?"market-latest.json":"multimarket-latest.json";
+ try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/"+file,{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.timestamp)return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
+ }
  if(path==="/mcp")return mcp(req);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.0",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.0",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled"},verified:false,automatic_payments:false});
@@ -54,4 +58,4 @@ async function handle(req){
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
-export default {async fetch(req){const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
+export default {async fetch(req){const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
