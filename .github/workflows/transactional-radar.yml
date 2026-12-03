@@ -1,0 +1,27 @@
+name: AEGI Transactional Radar
+on:
+  push:
+    branches: [main]
+    paths: ['radar/market_scan.py', '.github/workflows/transactional-radar.yml']
+  schedule:
+    - cron: '47 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aegi-transactional-radar
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 radar/market_scan.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-report
+          path: market-report.json
+          retention-days: 7
+          if-no-files-found: warn
