@@ -7,6 +7,17 @@ Data integrity and pre-execution validation for AI agents, automated workflows a
 
 AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
 
+## Try AEGI with your next workflow
+
+- [Run AEGI on Apify](https://apify.com/aegi-intelligence/aegi-data-integrity-checker) — hosted validation API.
+- [Import the n8n AI agent validation workflow](./n8n/AEGI-AI-Agent-Output-Validation-Gate.json).
+- [Import the Make scenario](./make/AEGI-AI-Agent-Output-Validation-Gate-public.blueprint.json).
+- [Connect through MCP](https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker) using a compatible client and Apify authentication.
+
+Start with synthetic data. Compare a valid batch with a batch containing duplicate IDs, missing fields or invalid types. The demonstration workflows block downstream execution when verification fails.
+
+Pricing: $0.001 per data integrity verification plus applicable Actor start charges (see the [current Apify listing](https://apify.com/aegi-intelligence/aegi-data-integrity-checker)). No subscription is implied by these integration files.
+
 ## Why AEGI?
 
 AI agents and automated workflows can generate incomplete, inconsistent or invalid data.
