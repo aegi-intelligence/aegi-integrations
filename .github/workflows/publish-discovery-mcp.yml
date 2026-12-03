@@ -1,0 +1,32 @@
+name: Publish Discovery MCP
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-discovery-mcp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify live MCP interface
+        run: |
+          set -euo pipefail
+          url=https://aegi-integrations.malglaivecyril.workers.dev/mcp
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"AEGI-controlled-probe","version":"1"}}}' "$url" | jq -e '.result.serverInfo.version == "0.4.0"'; then break; fi
+            if [ "$i" = 12 ]; then exit 1; fi
+            sleep 10
+          done
+          curl -fsS --max-time 15 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$url"
+          curl -fsS --max-time 15 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$url" | jq -e '.result.tools | length == 2'
+          curl -fsS --max-time 15 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-11-25' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"discover_services","arguments":{"query":"JSON validation","records":1000,"max_cost_usd":2}}}' "$url" | jq -e '.result.content[0].text | fromjson | .candidates[0].id == "aegi-intelligence/aegi-data-integrity-checker"'
+      - name: Install official publisher
+        run: curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz mcp-publisher
+      - run: ./mcp-publisher validate
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
