@@ -11,14 +11,16 @@ async function metrics(env){
  const end=new Date(),start=new Date(end.getTime()-86400000);
  const query="query Metrics($accountTag:string,$scriptName:string,$start:string,$end:string){viewer{accounts(filter:{accountTag:$accountTag}){workersInvocationsAdaptive(limit:1,filter:{scriptName:$scriptName,datetime_geq:$start,datetime_leq:$end}){sum{requests errors subrequests}}}}}";
  const variables={accountTag:"fe858adc0ac7a3e7cb38e24f33cc8e55",scriptName:"aegi-integrations",start:start.toISOString(),end:end.toISOString()};
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),15000);
  try{
- const r=await fetch("https://api.cloudflare.com/client/v4/graphql",{method:"POST",headers:{"Authorization":"Bearer "+env.CLOUDFLARE_ANALYTICS_TOKEN,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({query,variables}),redirect:"error",signal:AbortSignal.timeout(10000)});
+ const r=await fetch("https://api.cloudflare.com/client/v4/graphql",{method:"POST",headers:{"Authorization":"Bearer "+env.CLOUDFLARE_ANALYTICS_TOKEN,"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({query,variables}),redirect:"error",signal:controller.signal});
  if(!r.ok)return {diagnostic:"Cloudflare HTTP "+r.status};const d=await r.json();if(d.errors?.length)return {diagnostic:"Requête GraphQL refusée (permissions ou schéma)."};
  const sum=d.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive?.[0]?.sum;
  if(!sum)return {diagnostic:"Aucune ligne de statistiques retournée."};
  if(!Number.isFinite(sum.requests))return {diagnostic:"Compteur de requêtes absent dans la réponse."};
  return {...sum,stamp:end.toISOString()};
- }catch{return {diagnostic:"Échec de connexion ou délai dépassé."};}
+ }catch(e){return {diagnostic:e?.name==="AbortError"?"Délai API dépassé (15 s).":e?.name==="TypeError"?"Erreur réseau ou requête incompatible avec le Worker.":"Erreur interne de récupération des statistiques."};}finally{clearTimeout(timer);}
 }
 export async function privateDashboard(req,env){
  if(!env?.AEGI_PRIVATE_PASSWORD||env.AEGI_PRIVATE_PASSWORD.length<32)return response("Espace privé non configuré.",503);
