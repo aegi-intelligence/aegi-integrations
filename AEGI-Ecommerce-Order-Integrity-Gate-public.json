@@ -1,0 +1,234 @@
+{
+  "name": "AEGI — E-commerce Order Integrity Gate",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1437e503-6d66-4c17-ab7f-cd9413b3b81a",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -48,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nreturn [{\n  json: {\n    records: [\n      {\n        id: \"ORD-001\",\n        currency: \"EUR\",\n        amount: 149.9,\n        quantity: 2\n      },\n      {\n        id: \"ORD-002\",\n        currency: \"EUR\",\n        amount: 29.5,\n        quantity: 1\n      },\n      {\n        id: \"ORD-003\",\n        currency: \"USD\",\n        amount: 75,\n        quantity: 3\n      }\n    ]\n  }\n}];\n"
+      },
+      "id": "30daa1fe-95f8-4cb2-9703-1201babec165",
+      "name": "Synthetic records",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const report=$input.first().json; return [{json:{...report,allowDownstream:report.status==='PASS',nextAction:report.status==='PASS'?'ALLOW':'HOLD_FOR_REVIEW'}}];"
+      },
+      "id": "524190bb-0d4d-40c0-9559-fcacd5cf810a",
+      "name": "Gate decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## AEGI — E-commerce Order Integrity Gate\nValidate synthetic orders before simulated fulfillment using AEGI Data Integrity Checker on Apify.\n### Checks\n- Required fields, duplicate order IDs, data types (AEGI API)\n- Positive amounts, positive integer quantities, demo currency allowlist (local rules)\n### Setup\nCreate an n8n Header Auth credential: Authorization: Bearer YOUR_APIFY_API_TOKEN. Select it in Call AEGI Validator. Apify usage charges may apply.\n### Tests\nRun the default sample for PASS. Duplicate an order ID or set a negative amount for FAIL. Invalid API credentials must stop execution.\nNo actual order is processed. Prototype; adapt business rules and test before production.",
+        "height": 560,
+        "width": 1480
+      },
+      "id": "751d21fc-e004-454f-9ffd-99701e8d3344",
+      "name": "Overview and setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/aegi-intelligence~aegi-data-integrity-checker/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{{ JSON.stringify({\n  records: $json.records,\n  requiredFields: [\"id\", \"currency\", \"amount\", \"quantity\"],\n  strictMode: false,\n  options: {\n    checkDuplicates: true,\n    uniqueField: \"id\",\n    allowEmptyStrings: false,\n    fieldTypes: {\n      id: \"string\",\n      currency: \"string\",\n      amount: \"number\",\n      quantity: \"number\"\n    }\n  }\n}) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        416,
+        336
+      ],
+      "id": "0790a365-e5f3-4f74-843c-15609c4612fb",
+      "name": "Call AEGI Validator",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all().map(item => item.json);\nconst records = $('Synthetic records').first().json.records;\nconst expected = Array.isArray(records) ? records.length : 0;\n\nconst complete =\n  expected > 0 &&\n  results.length === expected &&\n  new Set(results.map(r => r.index)).size === expected &&\n  results.every(r =>\n    Number.isInteger(r.index) &&\n    r.index >= 0 &&\n    r.index < expected &&\n    ['PASS', 'FAIL', 'INCOMPLETE'].includes(r.status) &&\n    Array.isArray(r.issues)\n  );\n\nconst businessIssues = records.flatMap((r,i) => {\n  const issues = [];\n  if (!Number.isFinite(r.amount) || r.amount <= 0) issues.push('Amount must be positive');\n  if (!Number.isInteger(r.quantity) || r.quantity <= 0) issues.push('Quantity must be a positive integer');\n  if (!['EUR','USD','GBP','CAD','AUD','JPY','CHF'].includes(r.currency)) issues.push('Currency not in demo allowlist');\n  return issues.map(message => ({index:i,message}));\n});\nconst passed = complete && businessIssues.length === 0 && results.every(r =>\n  r.status === 'PASS' && r.issues.length === 0\n);\n\nconst status = !complete ? 'INCOMPLETE' :\n  passed ? 'PASS' : 'FAIL';\n\nreturn [{\n  json: {\n    status,\n    results,\n    businessIssues,\n    expectedRecords: expected,\n    verifiedRecords: results.length,\n    verificationSource: 'AEGI_APIFY_API'\n  }\n}];"
+      },
+      "id": "2c835d4a-e838-4cef-9dfa-d4398dc4cc29",
+      "name": "Verify AEGI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "21cf0a8b-3afc-4772-a88b-214e500a48a2",
+              "leftValue": "={{ $json.allowDownstream }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1120,
+        336
+      ],
+      "id": "6d8019be-2001-4e57-854b-bd6cc101b2dd",
+      "name": "Is Output Valid?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(item => {\n  if (item.json.allowDownstream !== true) {\n    throw new Error('AEGI: Operation denied');\n  }\n  return {\n    json: {\n      ...item.json,\n      operationExecuted: true,\n      operationMode: 'SIMULATION',\n      message: 'AEGI authorized simulated order fulfillment'\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        240
+      ],
+      "id": "ae63efc8-e57a-4262-8d18-367b53241d18",
+      "name": "Simulate Authorized Action"
+    },
+    {
+      "parameters": {
+        "errorMessage": "AEGI SECURITY GATE: Operation blocked. Data integrity verification failed or incomplete."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        432
+      ],
+      "id": "e57cc221-e80e-4f15-bee1-6e49791c99f1",
+      "name": "Block Unsafe Output"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "Synthetic records",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic records": {
+      "main": [
+        [
+          {
+            "node": "Call AEGI Validator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gate decision": {
+      "main": [
+        [
+          {
+            "node": "Is Output Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call AEGI Validator": {
+      "main": [
+        [
+          {
+            "node": "Verify AEGI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify AEGI Response": {
+      "main": [
+        [
+          {
+            "node": "Gate decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Output Valid?": {
+      "main": [
+        [
+          {
+            "node": "Simulate Authorized Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Block Unsafe Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
