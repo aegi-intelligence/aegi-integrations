@@ -1,0 +1,92 @@
+{
+  "version": "0.1",
+  "timestamp": "2026-12-03T13:33:52.205924+00:00",
+  "coverage": {
+    "github": {
+      "successful_queries": 4,
+      "attempted_queries": 4,
+      "errors": []
+    },
+    "stackoverflow": {
+      "successful_queries": 4,
+      "attempted_queries": 4,
+      "errors": []
+    },
+    "hackernews": {
+      "successful_queries": 4,
+      "attempted_queries": 4,
+      "errors": []
+    }
+  },
+  "unique_signals": 21,
+  "topics": {
+    "json_structure": {
+      "sample_count_30d": 14,
+      "last_7d": 13,
+      "previous_7d": 1,
+      "sample_change_pct": 1200,
+      "engagement_sum": 5,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github",
+        "hackernews"
+      ],
+      "evidence": [
+        "https://github.com/meshery/meshery/issues/24921",
+        "https://github.com/nonagenticai/conveyor/issues/1376",
+        "https://github.com/Cygnux-Labs/Tracekit/issues/1271",
+        "https://github.com/mridwanir/growfin-digital/issues/185",
+        "https://github.com/mkilijanek/Norma/issues/84"
+      ]
+    },
+    "record_integrity": {
+      "sample_count_30d": 7,
+      "last_7d": 7,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 1,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/eduardo152030/mailerblend-platform-infra/issues/238",
+        "https://github.com/skyizwhite/koya/issues/275",
+        "https://github.com/APONTAUA/FullStack-ApontaUA/issues/145",
+        "https://github.com/geneograph-team/geneograph-prototype/issues/576",
+        "https://github.com/robinmwaniki/employment-management-system/issues/134"
+      ]
+    },
+    "workflow_reliability": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
+    },
+    "service_discovery": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
+    }
+  },
+  "external_messages_sent": 0,
+  "paid_calls": 0,
+  "limitations": "Search samples capped at 20 per query, not exhaustive. Cross-topic counts overlap. Change in sample is not market growth. Engagement counts differ by source. Purchase keywords are not verified intent. No private agent traffic measured."
+}
