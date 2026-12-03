@@ -1,0 +1,56 @@
+name: AEGI Autonomous Observation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/autonomous-observation.yml']
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aegi-observation
+  cancel-in-progress: false
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Observe public interfaces and registry
+        shell: bash
+        run: |
+          set -u
+          base=https://aegi-integrations.malglaivecyril.workers.dev
+          ua=AEGI-controlled-observation/1.0
+          {
+            echo '## AEGI autonomous observation'
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo 'Controlled probes only; not independent acquisition.'
+            echo '| Interface | HTTP status | Semantic check |'
+            echo '|---|---|---|'
+            for path in health catalog openapi.json .well-known/aegi-discovery.json; do
+              code=$(curl -sS --connect-timeout 5 --max-time 12 -A "$ua" -o /tmp/aegi.json -w '%{http_code}' "$base/$path") || code=000
+              check=unverified
+              if [ "$code" = 200 ]; then
+                case "$path" in
+                  health) filter='.status == "ok"' ;;
+                  catalog) filter='.services | length > 0' ;;
+                  openapi.json) filter='.openapi | startswith("3.")' ;;
+                  *) filter='.name == "AEGI Discovery"' ;;
+                esac
+                if jq -e "$filter" /tmp/aegi.json >/dev/null 2>&1; then check=pass; else check=fail; fi
+              fi
+              echo "| $path | $code | $check |"
+            done
+            echo
+            echo '### Official registry lookup'
+            code=$(curl -sS --connect-timeout 5 --max-time 15 -A "$ua" -G --data-urlencode 'search=io.github.aegi-intelligence/aegi-discovery' -o /tmp/registry.json -w '%{http_code}' 'https://registry.modelcontextprotocol.io/v0.1/servers') || code=000
+            echo "HTTP: $code"
+            if [ "$code" = 200 ] && jq -e 'any(.servers[]?; .server.name == "io.github.aegi-intelligence/aegi-discovery")' /tmp/registry.json >/dev/null 2>&1; then
+              echo 'Exact listing found.'
+            else
+              echo 'Listing not confirmed by this probe; not evidence of absence.'
+            fi
+            echo
+            echo 'Private Cloudflare metrics, independent users and paid conversions: not measured by this job.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
