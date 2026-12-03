@@ -56,7 +56,7 @@ Explore our [n8n integration library](./n8n).
 | Workflow | Purpose |
 | --- | --- |
 | AI Agent Output Validation Gate | Validate AI-generated records before downstream execution |
-| E-commerce Order Integrity Gate | Validate orders before simulated fulfillment |
+| [E-commerce Order Integrity Gate](./AEGI-Ecommerce-Order-Integrity-Gate-public.json) | Validate orders before simulated fulfillment |
 | CRM Data Integrity Checker | Validate customer records before simulated CRM insertion |
 | AI Agent Pre-Execution Validation | Validate proposed actions against authorization policies and financial thresholds |
 
@@ -68,9 +68,13 @@ All four workflows have been tested with:
 
 Each workflow includes synthetic demonstration data and credential configuration instructions.
 
-## Quick Start
+## Make Integration
 
-1. Download a workflow JSON file from the n8n directory.
+Import the [AI Agent Output Validation Gate blueprint](./make/AEGI-AI-Agent-Output-Validation-Gate-public.blueprint.json) into Make. Follow the [setup instructions](./make/README.md) to configure your own Apify credentials.
+
+## Quick Start (n8n)
+
+1. Download a workflow JSON file from the n8n directory, or use the linked e-commerce workflow above.
 2. Import it into your n8n instance.
 3. Obtain your Apify API token.
 4. Configure Header Auth credentials.
@@ -88,7 +92,7 @@ Apify usage charges may apply.
 | Apify MCP | Available |
 | n8n | Four tested workflows |
 | n8n Template Library | First template under review |
-| Make | Planned |
+| Make | Tested blueprint available ([setup](./make/README.md)) |
 | Python | Planned |
 | JavaScript | Planned |
 
