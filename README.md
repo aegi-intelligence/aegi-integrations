@@ -128,3 +128,15 @@ AEGI develops automated validation infrastructure for the emerging agentic econo
 Our mission is to make automated operations more reliable by introducing integrity checks before execution.
 
 **AEGI — Validate before you execute.**
+
+## AEGI Discovery — public machine interfaces
+
+Experimental read-only capability discovery service (one curated provider; not a universal registry).
+
+- MCP: https://aegi-integrations.malglaivecyril.workers.dev/mcp
+- OpenAPI: https://aegi-integrations.malglaivecyril.workers.dev/openapi.json
+- Machine manifest: https://aegi-integrations.malglaivecyril.workers.dev/.well-known/aegi-discovery.json
+- Catalog: https://aegi-integrations.malglaivecyril.workers.dev/catalog
+- Official MCP Registry identity: `io.github.aegi-intelligence/aegi-discovery`
+
+Clients may connect using Streamable HTTP, list the tools and call `discover_services` or `list_services`. Discovery is free of execution and payment side effects. Results are unverified candidates; the caller must independently verify suitability, authorization and actual cost before invoking a provider. Registration is disabled. A2A and ANP are not implemented.
