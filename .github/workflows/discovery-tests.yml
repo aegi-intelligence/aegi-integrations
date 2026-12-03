@@ -1,0 +1,20 @@
+name: Discovery Engine tests
+on:
+  push:
+    branches: [discovery-engine-v0.1]
+    paths: ['discovery/**', '.github/workflows/discovery-tests.yml']
+  pull_request:
+    paths: ['discovery/**', '.github/workflows/discovery-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unit tests
+        run: python3 -m unittest discover -s discovery -v
+      - name: Offline smoke test
+        run: python3 discovery/engine.py "JSON validation" --records 1000 --budget 2

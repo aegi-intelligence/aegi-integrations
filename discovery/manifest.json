@@ -1,0 +1,24 @@
+{
+  "name": "AEGI Discovery",
+  "version": "0.2.0",
+  "status": "experimental",
+  "description": "Capability registry and deterministic service discovery for AI agents and automated workflows.",
+  "catalog": "https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/discovery-engine-v0.1/discovery/catalog.json",
+  "operations": [
+    {
+      "name": "register",
+      "availability": "local-only"
+    },
+    {
+      "name": "discover",
+      "availability": "local-only"
+    },
+    {
+      "name": "match",
+      "availability": "local-only"
+    }
+  ],
+  "public_api": null,
+  "provider_verification": false,
+  "automatic_payments": false
+}
