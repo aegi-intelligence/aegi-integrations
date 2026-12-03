@@ -32,8 +32,12 @@ jobs:
           git add radar/latest.json
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Update public radar aggregate report"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 3))
+          done
+          exit 1
       - name: Retain evidence
         if: always()
         uses: actions/upload-artifact@v4
