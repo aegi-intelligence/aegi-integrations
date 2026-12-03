@@ -1,3 +1,4 @@
+import { privateDashboard } from "./radar/private-dashboard.mjs";
 import { dashboard } from "./radar/dashboard.mjs";
 const catalog=[{id:"aegi-intelligence/aegi-data-integrity-checker",title:"JSON & AI Agent Data Validator — AEGI",description:"Validate JSON records, AI agent outputs and API responses; detect duplicate IDs, missing fields, invalid types and stale timestamps.",protocol:"mcp",endpoint:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",keywords:"data integrity schema validation workflow validation transaction validation",price_per_record_usd:0.001,minimum_start_usd:0.00005}];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -58,4 +59,4 @@ async function handle(req){
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
-export default {async fetch(req){const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
+export default {async fetch(req,env){if(new URL(req.url).pathname==="/private")return privateDashboard(req,env);const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
