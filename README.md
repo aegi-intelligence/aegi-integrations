@@ -7,6 +7,27 @@ Data integrity and pre-execution validation for AI agents, automated workflows a
 
 AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
 
+## Call for AI agents and workflow builders
+
+**Check JSON records for missing required fields before they reach a CRM, database, or billing workflow.** We're looking for pilot users to try AEGI and tell us what their workflows need to verify.
+
+1. Connect your MCP client to the [AEGI Discovery endpoint](https://aegi-integrations.malglaivecyril.workers.dev/mcp) using Streamable HTTP.
+2. Call `prepare_json_validation` with these synthetic arguments:
+
+```json
+{
+  "records": [
+    { "id": "pilot-1", "amount": 42 },
+    { "amount": 18 }
+  ],
+  "requiredFields": ["id"]
+}
+```
+
+3. Review the returned execution plan and proposed spending cap. Preparation does not start a run. With approval to send the data and incur charges, use the prepared `call-actor` request from your authenticated Apify account, or try the [Actor directly on Apify](https://apify.com/aegi-intelligence/aegi-data-integrity-checker). The expected result is a missing `id` on the second record (index 1).
+
+[Tell us how it went on GitHub Issues](https://github.com/aegi-intelligence/aegi-integrations/issues/new). Which step did you reach: finding AEGI, preparing the request, or getting the validation result? What would you actually want an agent to verify before its next action? Use synthetic examples in public reports and keep credentials private.
+
 ## Try AEGI with your next workflow
 
 - [Run AEGI on Apify](https://apify.com/aegi-intelligence/aegi-data-integrity-checker) — hosted validation API.
