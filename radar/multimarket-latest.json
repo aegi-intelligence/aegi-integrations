@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-03T20:54:03.218174+00:00",
+  "timestamp": "2026-12-04T02:56:58.311723+00:00",
   "coverage": {
     "jobbi": {
       "status": "ok",
-      "rows_examined": 678,
+      "rows_examined": 676,
       "matches": 1
     },
     "goatmarket": {
@@ -12,9 +12,9 @@
       "http": null
     },
     "agentpawn": {
-      "status": "unavailable",
-      "error": "HTTPError",
-      "http": 403
+      "status": "ok",
+      "rows_examined": 20,
+      "matches": 0
     }
   },
   "unique_url_matches": 1,
