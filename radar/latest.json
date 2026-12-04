@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-04T07:40:23.077864+00:00",
+  "timestamp": "2026-12-04T19:22:09.482941+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 23,
+  "unique_signals": 22,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 14,
-      "last_7d": 13,
+      "sample_count_30d": 17,
+      "last_7d": 16,
       "previous_7d": 1,
-      "sample_change_pct": 1200.0,
-      "engagement_sum": 9,
+      "sample_change_pct": 1500.0,
+      "engagement_sum": 3,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,36 +34,16 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/kmmbvnr/brainlint/issues/5",
-        "https://github.com/kmmbvnr/brainlint/issues/2",
-        "https://github.com/HugoXK/daythread/issues/302",
-        "https://github.com/Ftelf/rkllama/issues/118",
-        "https://github.com/krucx/FPL-Agent/issues/7"
+        "https://github.com/kirodotdev/KiroCrew/issues/47403",
+        "https://github.com/rolker/agent_workspace/issues/691",
+        "https://github.com/MakazhanAlpamys/Soup/issues/3675",
+        "https://github.com/koydas/repo-orchestrator/issues/11",
+        "https://github.com/pangkywara/marginproof/issues/20"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 25,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/engaboali9226-mastoura/noor-platform/issues/293",
-        "https://github.com/kmmbvnr/brainlint/issues/5",
-        "https://github.com/kongou71905/mahjong-score-tracker-webapp/issues/1",
-        "https://github.com/ClickHouse/clickhouse-connect/issues/1295",
-        "https://github.com/david7a68/splat/issues/1028"
-      ]
-    },
-    "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -74,15 +54,17 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/eandualem/agent-interface/issues/532"
+        "https://github.com/MaryamJaberi/Mafia-new/issues/10",
+        "https://github.com/londonaicentre/FLIP/issues/2329",
+        "https://github.com/lucasosiewicz/HotpotQA-MeMo/issues/4"
       ]
     },
-    "service_discovery": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+    "workflow_reliability": {
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -90,10 +72,21 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/kent8192/aidash/issues/1328",
-        "https://github.com/kent8192/aidash/issues/1329",
-        "https://github.com/kent8192/aidash/issues/1327"
+        "https://github.com/sebrandon1/ocloud-cli/issues/7",
+        "https://github.com/microsoft/AgentHosting.Cli/issues/146"
       ]
+    },
+    "service_discovery": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
     }
   },
   "external_messages_sent": 0,
