@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.aegi-intelligence/aegi-discovery",
-  "title": "AEGI Discovery",
-  "description": "Discover curated service capabilities and estimate validation costs. Read-only experimental MCP.",
-  "version": "0.4.0",
+  "name": "io.github.aegi-intelligence/json-validation-data-integrity",
+  "title": "JSON Validation & Data Integrity | AEGI",
+  "description": "Prepare JSON validation for missing required fields, with an Apify cost estimate and approval step.",
+  "version": "0.4.4",
   "repository": {
     "url": "https://github.com/aegi-intelligence/aegi-integrations",
     "source": "github"
