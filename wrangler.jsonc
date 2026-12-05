@@ -29,6 +29,7 @@
   ],
   "vars": {
     "AEGI_TEST_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B",
+    // Set to "0" to return /verify-transfer to Base Sepolia.
     "AEGI_ENABLE_MAINNET_SETTLEMENT": "1",
     "AEGI_PROD_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B"
   }
