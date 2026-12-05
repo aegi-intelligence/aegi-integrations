@@ -148,7 +148,7 @@ export class AegiPaymentJournal extends DurableObject {
     const payTo = this.env.AEGI_TEST_RECIPIENT;
     const requirements = {
       scheme: "exact", network, asset, amount: "1000", payTo, maxTimeoutSeconds: 60,
-      extra: { name: "USD Coin", version: "2" },
+      extra: { name: "USDC", version: "2" },
     };
     const challenge = () => reply(402, { status: "payment_required" }, {
       "PAYMENT-REQUIRED": encode({ x402Version: 2, accepts: [requirements], resource: {
