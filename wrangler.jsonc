@@ -10,5 +10,24 @@
       "enabled": true,
       "invocation_logs": false
     }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AEGI_PAYMENT_JOURNAL",
+        "class_name": "AegiPaymentJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "aegi-test-payments-v1",
+      "new_sqlite_classes": [
+        "AegiPaymentJournal"
+      ]
+    }
+  ],
+  "vars": {
+    "AEGI_TEST_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B"
   }
 }

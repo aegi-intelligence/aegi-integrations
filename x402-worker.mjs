@@ -1,0 +1,196 @@
+import { DurableObject } from "cloudflare:workers";
+
+const network = "eip155:84532";
+const asset = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+const facilitator = "https://x402.org/facilitator";
+const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const authorizationTopic = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
+const paymentRpc = "https://base-sepolia-rpc.publicnode.com";
+const address = /^0x[0-9a-f]{40}$/i;
+const hash = /^0x[0-9a-f]{64}$/i;
+const topic = (value) => "0x" + value.slice(2).padStart(64, "0");
+const encode = (value) => btoa(JSON.stringify(value));
+
+function reply(status, body, headers = {}) {
+  return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error("Upstream rejected the request");
+  return result;
+}
+
+async function rpc(method, params, url = "https://mainnet.optimism.io") {
+  const { result, error } = await post(url, { jsonrpc: "2.0", id: 1, method, params });
+  if (error) throw new Error("OP Mainnet RPC failed");
+  return result;
+}
+
+async function verdict([transaction, recipient, amount]) {
+  const [chain, receipt, finalized] = await Promise.all([
+    rpc("eth_chainId", []),
+    rpc("eth_getTransactionReceipt", [transaction]),
+    rpc("eth_getBlockByNumber", ["finalized", false]),
+  ]);
+  if (chain !== "0xa" || receipt?.transactionHash?.toLowerCase() !== transaction
+    || !finalized || BigInt(receipt.blockNumber) > BigInt(finalized.number)) return null;
+  const block = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
+  if (block?.hash !== receipt.blockHash) return null;
+  const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
+  if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
+  const matches = receipt.logs.filter((log) => !log.removed
+    && log.address.toLowerCase() === "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+    && log.topics.length === 3 && log.topics[0] === transferTopic
+    && log.topics[2].toLowerCase() === topic(recipient) && BigInt(log.data) === BigInt(amount));
+  if (matches.length > 1) return null;
+  return matches.length === 1
+    ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
+    : { status: "mismatch", matching_events: 0, ...evidence };
+}
+
+export function verifyTransfer(request, env) {
+  if (request.method !== "POST") return reply(405, { error: "POST required" }, { Allow: "POST" });
+  if (!address.test(env.AEGI_TEST_RECIPIENT ?? "") || /^0x0{40}$/i.test(env.AEGI_TEST_RECIPIENT)) {
+    return reply(503, { error: "Test recipient unavailable" });
+  }
+  return env.AEGI_PAYMENT_JOURNAL.getByName("base-sepolia").fetch(request);
+}
+
+export class AegiPaymentJournal extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS calls (
+      id TEXT PRIMARY KEY, input TEXT NOT NULL, verdict TEXT NOT NULL,
+      authorization TEXT NOT NULL UNIQUE, pay_to TEXT NOT NULL, first_block TEXT NOT NULL, settlement TEXT
+    )`);
+  }
+
+  async recover(row) {
+    const [payer, nonce] = row.authorization.split(":");
+    const finalBlock = await rpc("eth_getBlockByNumber", ["finalized", false], paymentRpc);
+    if (!finalBlock || BigInt(finalBlock.number) < BigInt(row.first_block)) return null;
+    const limit = BigInt(row.first_block) + 999n;
+    const toBlock = BigInt(finalBlock.number) <= limit ? finalBlock.number : "0x" + limit.toString(16);
+    const used = await rpc("eth_getLogs", [{
+      address: asset, fromBlock: row.first_block, toBlock,
+      topics: [authorizationTopic, topic(payer), nonce],
+    }], paymentRpc);
+    if (used.length !== 1 || used[0].removed) return null;
+    const receipt = await rpc("eth_getTransactionReceipt", [used[0].transactionHash], paymentRpc);
+    if (receipt?.status !== "0x1" || receipt.blockHash !== used[0].blockHash
+      || receipt.transactionHash !== used[0].transactionHash) return null;
+    const matches = receipt.logs.filter((log) => !log.removed && log.address.toLowerCase() === asset
+      && log.topics.length === 3 && log.topics[0] === transferTopic
+      && log.topics[1].toLowerCase() === topic(payer)
+      && log.topics[2].toLowerCase() === topic(row.pay_to) && BigInt(log.data) === 1000n);
+    if (matches.length !== 1) return null;
+    const header = encode({ success: true, network, payer, transaction: receipt.transactionHash });
+    this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ? AND settlement IS NULL", header, row.id);
+    await this.ctx.storage.sync();
+    return this.sql.exec("SELECT settlement FROM calls WHERE id = ?", row.id).one().settlement;
+  }
+
+  async fetch(request) {
+    try {
+      return await this.verify(request);
+    } catch {
+      return reply(503, { status: "indeterminate", reason: "upstream or storage unavailable" });
+    }
+  }
+
+  async verify(request) {
+    const key = request.headers.get("Idempotency-Key") ?? "";
+    if (!/^[0-9a-f]{64}$/.test(key)) return reply(400, { error: "Provide a private random Idempotency-Key (32 bytes in hex)" });
+    const reader = request.body?.getReader();
+    if (!reader) return reply(400, { error: "JSON body required" });
+    const decoder = new TextDecoder();
+    let raw = "";
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4096) {
+        await reader.cancel();
+        return reply(413, { error: "Body too large" });
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+    let body;
+    try { body = JSON.parse(raw + decoder.decode()); } catch { return reply(400, { error: "Invalid JSON" }); }
+    const { transaction, recipient, amount } = body ?? {};
+    if (typeof transaction !== "string" || !hash.test(transaction)
+      || typeof recipient !== "string" || !address.test(recipient)
+      || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount)) {
+      return reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
+    }
+    const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
+      (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const input = [transaction.toLowerCase(), recipient.toLowerCase(), amount];
+    const serialized = JSON.stringify(input);
+    const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
+    if (previous) {
+      if (previous.input !== serialized) return reply(409, { error: "Request key already used" });
+      const settlement = previous.settlement ?? await this.recover(previous);
+      if (!settlement) return reply(409, { status: "settlement_pending_review" });
+      return reply(200, { ...JSON.parse(previous.verdict), verification_id: id, recovered: true },
+        { "PAYMENT-RESPONSE": settlement });
+    }
+
+    const payTo = this.env.AEGI_TEST_RECIPIENT;
+    const requirements = {
+      scheme: "exact", network, asset, amount: "1000", payTo, maxTimeoutSeconds: 60,
+      extra: { name: "USD Coin", version: "2" },
+    };
+    const challenge = () => reply(402, { status: "payment_required" }, {
+      "PAYMENT-REQUIRED": encode({ x402Version: 2, accepts: [requirements], resource: {
+        url: request.url, description: "Verify a finalized OP Mainnet USDC transfer (test payment only)",
+        mimeType: "application/json",
+      } }),
+    });
+    const signature = request.headers.get("PAYMENT-SIGNATURE");
+    if (!signature || signature.length > 8192) return challenge();
+    let proof;
+    try { proof = JSON.parse(atob(signature)); } catch { return challenge(); }
+    const authorization = proof?.payload?.authorization;
+    if (proof?.x402Version !== 2 || !authorization || !address.test(authorization.from ?? "")
+      || !hash.test(authorization.nonce ?? "") || typeof authorization.to !== "string"
+      || authorization.to.toLowerCase() !== payTo.toLowerCase() || authorization.value !== requirements.amount
+      || proof.accepted?.network !== network || proof.accepted?.scheme !== "exact"
+      || proof.accepted?.asset?.toLowerCase() !== asset || proof.accepted?.amount !== requirements.amount) return challenge();
+
+    const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
+    const verified = await post(facilitator + "/verify", payment);
+    if (!verified.isValid) return challenge();
+    const result = await verdict(input);
+    if (!result) return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" });
+
+    const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
+    const firstBlock = await rpc("eth_blockNumber", [], paymentRpc);
+    if (!/^0x[0-9a-f]+$/i.test(firstBlock ?? "")) throw new Error("Missing Base Sepolia block");
+    const reserved = this.sql.exec(
+      "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+      id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock,
+    ).toArray();
+    if (!reserved.length) return reply(409, { status: "request_already_in_progress" });
+
+    // Commit the reservation before requesting an irreversible settlement.
+    await this.ctx.storage.sync();
+    const settled = await post(facilitator + "/settle", payment);
+    if (!settled.success || settled.network !== network || !hash.test(settled.transaction ?? "")) {
+      return reply(409, { status: "settlement_pending_review" });
+    }
+    const header = encode(settled);
+    this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
+    await this.ctx.storage.sync();
+    return reply(200, { ...result, verification_id: id }, { "PAYMENT-RESPONSE": header });
+  }
+}
