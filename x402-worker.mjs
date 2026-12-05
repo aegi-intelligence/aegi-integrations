@@ -165,7 +165,8 @@ export class AegiPaymentJournal extends DurableObject {
       || !hash.test(authorization.nonce ?? "") || typeof authorization.to !== "string"
       || authorization.to.toLowerCase() !== payTo.toLowerCase() || authorization.value !== requirements.amount
       || proof.accepted?.network !== network || proof.accepted?.scheme !== "exact"
-      || proof.accepted?.asset?.toLowerCase() !== asset || proof.accepted?.amount !== requirements.amount) return challenge();
+      || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
+      || proof.accepted.amount !== requirements.amount) return challenge();
 
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
     const verified = await post(facilitator + "/verify", payment);
