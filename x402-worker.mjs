@@ -1,11 +1,22 @@
 import { DurableObject } from "cloudflare:workers";
 
-const network = "eip155:84532";
-const asset = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
-const facilitator = "https://x402.org/facilitator";
+const testPayment = {
+  network: "eip155:84532", asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+  facilitator: "https://x402.org/facilitator", rpc: "https://base-sepolia-rpc.publicnode.com", amount: "1000", tokenName: "USDC",
+};
+const livePayment = {
+  network: "eip155:8453", asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  facilitator: "https://facilitator.payai.network", rpc: "https://base-rpc.publicnode.com", amount: "10000", tokenName: "USD Coin",
+};
+
+function selectPayment(env) {
+  if (env.AEGI_ENABLE_MAINNET_SETTLEMENT === "1") {
+    return { ...livePayment, payTo: env.AEGI_PROD_RECIPIENT };
+  }
+  return { ...testPayment, payTo: env.AEGI_TEST_RECIPIENT };
+}
 const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const authorizationTopic = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
-const paymentRpc = "https://base-sepolia-rpc.publicnode.com";
 const address = /^0x[0-9a-f]{40}$/i;
 const hash = /^0x[0-9a-f]{64}$/i;
 const topic = (value) => "0x" + value.slice(2).padStart(64, "0");
@@ -57,15 +68,17 @@ async function verdict([transaction, recipient, amount]) {
 
 export function verifyTransfer(request, env) {
   if (request.method !== "POST") return reply(405, { error: "POST required" }, { Allow: "POST" });
-  if (!address.test(env.AEGI_TEST_RECIPIENT ?? "") || /^0x0{40}$/i.test(env.AEGI_TEST_RECIPIENT)) {
-    return reply(503, { error: "Test recipient unavailable" });
+  const { payTo, network } = selectPayment(env);
+  if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
+    return reply(503, { error: "Payment recipient unavailable" });
   }
-  return env.AEGI_PAYMENT_JOURNAL.getByName("base-sepolia").fetch(request);
+  return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
 
 export class AegiPaymentJournal extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.payment = selectPayment(env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS calls (
       id TEXT PRIMARY KEY, input TEXT NOT NULL, verdict TEXT NOT NULL,
@@ -74,6 +87,7 @@ export class AegiPaymentJournal extends DurableObject {
   }
 
   async recover(row) {
+    const { network, asset, rpc: paymentRpc, amount } = this.payment;
     const [payer, nonce] = row.authorization.split(":");
     const finalBlock = await rpc("eth_getBlockByNumber", ["finalized", false], paymentRpc);
     if (!finalBlock || BigInt(finalBlock.number) < BigInt(row.first_block)) return null;
@@ -90,7 +104,7 @@ export class AegiPaymentJournal extends DurableObject {
     const matches = receipt.logs.filter((log) => !log.removed && log.address.toLowerCase() === asset
       && log.topics.length === 3 && log.topics[0] === transferTopic
       && log.topics[1].toLowerCase() === topic(payer)
-      && log.topics[2].toLowerCase() === topic(row.pay_to) && BigInt(log.data) === 1000n);
+      && log.topics[2].toLowerCase() === topic(row.pay_to) && BigInt(log.data) === BigInt(amount));
     if (matches.length !== 1) return null;
     const header = encode({ success: true, network, payer, transaction: receipt.transactionHash });
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ? AND settlement IS NULL", header, row.id);
@@ -145,14 +159,14 @@ export class AegiPaymentJournal extends DurableObject {
         { "PAYMENT-RESPONSE": settlement });
     }
 
-    const payTo = this.env.AEGI_TEST_RECIPIENT;
+    const { network, asset, payTo, facilitator, rpc: paymentRpc, amount: price, tokenName } = this.payment;
     const requirements = {
-      scheme: "exact", network, asset, amount: "1000", payTo, maxTimeoutSeconds: 60,
-      extra: { name: "USDC", version: "2" },
+      scheme: "exact", network, asset, amount: price, payTo, maxTimeoutSeconds: 60,
+      extra: { name: tokenName, version: "2" },
     };
     const challenge = () => reply(402, { status: "payment_required" }, {
       "PAYMENT-REQUIRED": encode({ x402Version: 2, accepts: [requirements], resource: {
-        url: request.url, description: "Verify a finalized OP Mainnet USDC transfer (test payment only)",
+        url: request.url, description: "Verify a finalized OP Mainnet USDC transfer",
         mimeType: "application/json",
       } }),
     });
