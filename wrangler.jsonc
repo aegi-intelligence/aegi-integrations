@@ -1,5 +1,5 @@
 {
-  "name": "aegi-discovery",
+  "name": "aegi-integrations",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
