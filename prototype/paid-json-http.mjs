@@ -11,7 +11,7 @@ const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4
 const authTopic = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 const topic = x => "0x" + x.toLowerCase().slice(2).padStart(64,"0");
 const json = (body,status=200,headers={}) => Response.json(body,{status,headers:{"Cache-Control":"private, no-store",...headers}});
-const enabled = env => env.AEGI_ENABLE_JSON_TESTNET === "1";
+const enabled = env => env.AEGI_ENABLE_JSON_TESTNET === "1" && env.AEGI_ENABLE_MAINNET_SETTLEMENT === "0";
 async function post(url,body){
   const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(20000)});
   if(!res.ok)throw Error("upstream_http");
@@ -70,6 +70,8 @@ export async function paidJsonJournal(req,env,ctx){
   let proof=null;
   const header=req.headers.get("PAYMENT-SIGNATURE");
   if(header&&header.length<=8192){try{proof=JSON.parse(atob(header));}catch{}}
+  // Keep unsigned quote probes available, but pause all signed submissions during security review.
+  if(proof !== null && env.AEGI_ENABLE_SIGNED_TEST_PAYMENTS !== "1")return json({error:"signed_payments_suspended_pending_security_review"},503);
   const sql=ctx.storage.sql;
   sql.exec("CREATE TABLE IF NOT EXISTS json_payments (id TEXT PRIMARY KEY, digest TEXT NOT NULL, verdict TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT)");
   const load=id=>sql.exec("SELECT * FROM json_payments WHERE id = ?",id).toArray()[0];
