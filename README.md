@@ -7,6 +7,19 @@ Data integrity and pre-execution validation for AI agents, automated workflows a
 
 AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
 
+## Choose your AEGI validation product
+
+| Product | Best for | Pricing |
+| --- | --- | --- |
+| [AEGI Workflow Guard — local toolkit](https://aegis53.gumroad.com/l/workflow-guard) | Developers and teams that want local JSON validation and importable n8n workflows without external validation API dependencies | $49 one-time purchase (applicable taxes may apply) |
+| [AEGI Data Integrity Checker — hosted API](https://apify.com/aegi-intelligence/aegi-data-integrity-checker) | Agents and workflows that need hosted, API-based or MCP-enabled validation | $0.001 per verification plus applicable Actor start fees |
+
+**[Get AEGI Workflow Guard on Gumroad](https://aegis53.gumroad.com/l/workflow-guard)**
+
+The downloadable toolkit includes a local validation engine, n8n examples, installation documentation and automated tests. Its positive and negative demonstration workflows have been executed in a local n8n instance: valid example records passed, and a batch containing duplicate IDs was blocked. Duplicate detection is within the submitted batch, not a persistent cross-workflow deduplication service. The toolkit is not a certified security or antifraud system.
+
+The downloadable product is separate from the open-source integration examples and the hosted Apify service. Its own commercial license terms apply; purchasing it does not include Apify usage. No wallet or cryptocurrency is required to use the local validator.
+
 ## Call for AI agents and workflow builders
 
 **Check JSON records for missing required fields before they reach a CRM, database, or billing workflow.** We're looking for pilot users to try AEGI and tell us what their workflows need to verify.
