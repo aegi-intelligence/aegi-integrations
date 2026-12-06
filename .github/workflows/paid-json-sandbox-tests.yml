@@ -24,6 +24,8 @@ jobs:
       - run: node prototype/paid-json-http.test.mjs
       - name: Run isolated experimental buyer integration scenarios
         run: node prototype/buyer-lab.test.mjs
+      - name: Controlled external registry discovery and quote
+        run: node prototype/buyer-discovery-live.mjs
       - name: Probe isolated Cloudflare preview without settlement
         run: |
           python3 - <<'PY'
