@@ -28,11 +28,25 @@
     }
   ],
   "vars": {
-    // Disabled until testnet preview and recovery checks pass. Never use mainnet here.
     "AEGI_ENABLE_JSON_TESTNET": "0",
     "AEGI_TEST_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B",
-    // Set to "0" to return /verify-transfer to Base Sepolia.
     "AEGI_ENABLE_MAINNET_SETTLEMENT": "1",
     "AEGI_PROD_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B"
+  },
+  "previews": {
+    "vars": {
+      "AEGI_ENABLE_JSON_TESTNET": "1",
+      "AEGI_ENABLE_MAINNET_SETTLEMENT": "0",
+      "AEGI_TEST_RECIPIENT": "0x79484317F84E0Cfe4fa1ae403078459C38a82A8B",
+      "AEGI_PROD_RECIPIENT": "0x0000000000000000000000000000000000000000"
+    },
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "AEGI_PAYMENT_JOURNAL",
+          "class_name": "AegiPaymentJournal"
+        }
+      ]
+    }
   }
 }
