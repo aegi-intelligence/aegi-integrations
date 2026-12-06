@@ -22,6 +22,8 @@ jobs:
       - run: node --check worker.mjs && node --check x402-worker.mjs && node --check prototype/paid-json-http.mjs
       - run: node prototype/paid-json-validation.test.mjs
       - run: node prototype/paid-json-http.test.mjs
+      - name: Run isolated experimental buyer integration scenarios
+        run: node prototype/buyer-lab.test.mjs
       - name: Probe isolated Cloudflare preview without settlement
         run: |
           python3 - <<'PY'
