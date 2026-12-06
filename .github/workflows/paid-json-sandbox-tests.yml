@@ -1,0 +1,24 @@
+name: AEGI JSON payment sandbox checks
+on:
+  pull_request:
+    paths:
+      - 'prototype/**'
+      - 'worker.mjs'
+      - 'x402-worker.mjs'
+      - 'wrangler.jsonc'
+      - '.github/workflows/paid-json-sandbox-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check worker.mjs && node --check x402-worker.mjs && node --check prototype/paid-json-http.mjs
+      - run: node prototype/paid-json-validation.test.mjs
+      - run: node prototype/paid-json-http.test.mjs
