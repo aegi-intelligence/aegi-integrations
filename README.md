@@ -16,6 +16,8 @@ AEGI (Agentic Economy Gap Intelligence) provides automated validation tools desi
 
 **[Get AEGI Workflow Guard on Gumroad](https://aegis53.gumroad.com/l/workflow-guard)**
 
+[Machine-readable commercial offers (JSON)](./broadcast/commercial-offers.json) — product links, pricing, capabilities and purchase constraints for automated discovery. This directory cannot execute payments.
+
 The downloadable toolkit includes a local validation engine, n8n examples, installation documentation and automated tests. Its positive and negative demonstration workflows have been executed in a local n8n instance: valid example records passed, and a batch containing duplicate IDs was blocked. Duplicate detection is within the submitted batch, not a persistent cross-workflow deduplication service. The toolkit is not a certified security or antifraud system.
 
 The downloadable product is separate from the open-source integration examples and the hosted Apify service. Its own commercial license terms apply; purchasing it does not include Apify usage. No wallet or cryptocurrency is required to use the local validator.
