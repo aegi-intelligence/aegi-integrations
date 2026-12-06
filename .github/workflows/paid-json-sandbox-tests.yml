@@ -22,3 +22,36 @@ jobs:
       - run: node --check worker.mjs && node --check x402-worker.mjs && node --check prototype/paid-json-http.mjs
       - run: node prototype/paid-json-validation.test.mjs
       - run: node prototype/paid-json-http.test.mjs
+      - name: Probe isolated Cloudflare preview without settlement
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json, base64
+          endpoint = "https://feature-paid-json-validation-sandbox-aegi-integrations.malglaivecyril.workers.dev/validate-json-testnet"
+          def call(payload, signature=None):
+              headers = {"Content-Type":"application/json","User-Agent":"AEGI-controlled-preview-test/1.0"}
+              if signature is not None: headers["PAYMENT-SIGNATURE"] = signature
+              req = urllib.request.Request(endpoint, data=json.dumps(payload).encode(),headers=headers,method="POST")
+              try:
+                  with urllib.request.urlopen(req,timeout=15) as res:
+                      return res.status,res.headers,json.loads(res.read())
+              except urllib.error.HTTPError as e:
+                  return e.code,e.headers,json.loads(e.read())
+          valid = {"records":[{"id":"controlled-test"}],"requiredFields":["id"]}
+          status,headers,body = call(valid)
+          assert status==402, (status,body)
+          challenge=json.loads(base64.b64decode(headers["PAYMENT-REQUIRED"]))
+          assert challenge["x402Version"]==2
+          assert challenge["resource"]["url"]==endpoint
+          assert len(challenge["accepts"])==1
+          offer=challenge["accepts"][0]
+          assert offer["network"]=="eip155:84532" and offer["amount"]=="1000" and offer["asset"].lower()=="0x036cbd53842c5426634e7929541ec2318f3dcf7e"
+          assert "PAYMENT-RESPONSE" not in headers and "receipt" not in body
+          print("PASS: live preview returns HTTP 402 with 0.001 test USDC on Base Sepolia, no receipt")
+          status,headers,body=call(valid,"invalid-base64")
+          assert status==402 and "PAYMENT-RESPONSE" not in headers
+          print("PASS: malformed signature rejected")
+          status,headers,body=call({"records":[],"requiredFields":["id"]})
+          assert status==400 and "PAYMENT-REQUIRED" not in headers
+          print("PASS: invalid input rejected before payment")
+          print("No signed payment submitted; settlement was not tested.")
+          PY
