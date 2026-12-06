@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-06",
+  "publisher": "AEGI Intelligence",
+  "purpose": "Public offer information for human and machine-assisted product discovery. This file is descriptive only and does not authorize or execute purchases.",
+  "offers": [
+    {
+      "id": "aegi-workflow-guard",
+      "name": "AEGI Workflow Guard V1.0",
+      "kind": "downloadable_software",
+      "availability": "public_listing",
+      "purchase_url": "https://aegis53.gumroad.com/l/workflow-guard",
+      "price": {
+        "currency": "USD",
+        "amount": 49,
+        "billing": "one_time",
+        "taxes_may_apply": true
+      },
+      "execution": "local",
+      "capabilities": [
+        "required field checks",
+        "duplicate IDs within submitted batch",
+        "configurable numerical and format validation",
+        "n8n demonstration workflows"
+      ],
+      "limitations": [
+        "not persistent deduplication",
+        "not certified security or antifraud",
+        "review applicable license before purchase"
+      ],
+      "checkout": "human approval through Gumroad; no payment executed by this catalog"
+    },
+    {
+      "id": "aegi-data-integrity-checker",
+      "name": "JSON & AI Agent Data Validator — AEGI",
+      "kind": "hosted_validation",
+      "availability": "public_listing",
+      "purchase_url": "https://apify.com/aegi-intelligence/aegi-data-integrity-checker",
+      "price": {
+        "currency": "USD",
+        "amount": 0.001,
+        "unit": "verification event",
+        "billing": "pay_per_event",
+        "additional_actor_start_fees": true
+      },
+      "execution": "Apify account and authorization required",
+      "mcp_url": "https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",
+      "checkout": "authenticated Apify execution with customer approval and budget"
+    }
+  ],
+  "automatic_payments": false
+}
