@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-05T19:08:06.275275+00:00",
+  "timestamp": "2026-12-06T07:26:57.334629+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,15 +18,15 @@
       "errors": []
     }
   },
-  "unique_signals": 20,
+  "unique_signals": 27,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 13,
-      "last_7d": 12,
+      "sample_count_30d": 23,
+      "last_7d": 22,
       "previous_7d": 1,
-      "sample_change_pct": 1100.0,
-      "engagement_sum": 9,
-      "purchase_language_count": 1,
+      "sample_change_pct": 2100.0,
+      "engagement_sum": 8,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/rjeskuri/Harness/issues/648",
-        "https://github.com/open-fitness-framework/off-engine/issues/44",
-        "https://github.com/BlocUnited-LLC/mozaiks/issues/1198",
-        "https://github.com/DOS/Rate/issues/2977",
-        "https://github.com/yudianke/ZoomerSpan/issues/2"
+        "https://github.com/deepseek-ai/DeepSeek-V3/issues/1809",
+        "https://github.com/moriyamao/imaginary/issues/10",
+        "https://github.com/Stlouislee/aiia-core-unity/issues/101",
+        "https://github.com/subratojec/alertflow/issues/8",
+        "https://github.com/bowoheru37-crypto/MungilEngine/issues/121"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 4,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/ApeDevil/v10r/issues/17",
-        "https://github.com/jellyfin/jellyfin/issues/18858",
-        "https://github.com/electricsheephq/lcm-x/issues/3367",
-        "https://github.com/hggmarks/tcg-engine/issues/125",
-        "https://github.com/MatzAndersson/dive-into-vietnamese/issues/9"
+        "https://github.com/microsoft/BCApps/issues/14974",
+        "https://github.com/nathanperkins/race-team-planner/issues/369"
       ]
     },
     "workflow_reliability": {
@@ -74,15 +71,15 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/BlocUnited-LLC/mozaiks/issues/1198"
+        "https://github.com/goodkie/v-show/issues/28"
       ]
     },
     "service_discovery": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -90,9 +87,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/w3develops/w3Develops/issues/583",
-        "https://github.com/kubestellar/kubestellar-mcp/issues/1434",
-        "https://github.com/open-webui/open-terminal/issues/264"
+        "https://github.com/unclehowell/bucklerfamily-estate/issues/155"
       ]
     }
   },
