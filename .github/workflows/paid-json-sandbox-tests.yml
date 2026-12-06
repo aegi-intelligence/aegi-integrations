@@ -53,5 +53,20 @@ jobs:
           status,headers,body=call({"records":[],"requiredFields":["id"]})
           assert status==400 and "PAYMENT-REQUIRED" not in headers
           print("PASS: invalid input rejected before payment")
+          # Deliberately fake marker; no usable signature, wallet or authorization.
+          suspended_probe=base64.b64encode(json.dumps({"x402Version":2,"payload":{"signature":"mock-only-not-a-signature"}}).encode()).decode()
+          status,headers,body=call(valid,suspended_probe)
+          assert status==503 and body["error"]=="signed_payments_suspended_pending_security_review", (status,body)
+          assert "PAYMENT-RESPONSE" not in headers and "receipt" not in body
+          print("PASS: signed submission path is suspended; no settlement")
+          def get_status(url):
+              try:
+                  with urllib.request.urlopen(url,timeout=15) as res:
+                      return res.status
+              except urllib.error.HTTPError as e:
+                  return e.code
+          assert get_status(endpoint.replace("/validate-json-testnet","/test-buyer"))==503
+          assert get_status("https://aegi-integrations.malglaivecyril.workers.dev/validate-json-testnet")==404
+          print("PASS: buyer UI suspended and test route absent from production")
           print("No signed payment submitted; settlement was not tested.")
           PY
