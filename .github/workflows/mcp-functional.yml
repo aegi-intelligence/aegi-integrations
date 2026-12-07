@@ -40,3 +40,21 @@ jobs:
           const n=await worker.fetch(new Request('https://example.test/mcp',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})}),{});assert.equal(n.status,202);
           console.log('MCP functional checks passed; no payment executed');
           JS
+
+      - name: Probe Cloudflare preview without payment
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const url='https://fix-mcp-protocol-diagnostics-aegi-integrations.malglaivecyril.workers.dev/mcp';
+          async function call(method,params={},modern=false){
+            const r=await fetch(url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream','User-Agent':'AEGI-controlled-preview/1.0',...(modern?{'MCP-Protocol-Version':'2026-07-28','Mcp-Method':method,...(params.name?{'Mcp-Name':params.name}:{})}: {})},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(15000)});
+            assert.equal(r.status,200,method);const b=await r.json();assert.ok(b.result,method);return b.result;
+          }
+          await call('initialize',{protocolVersion:'2025-11-25'});
+          const d=await call('server/discover',{},true);assert.ok(d.supportedVersions.includes('2026-07-28'));
+          for(const modern of [false,true]){
+            const l=await call('tools/list',{},modern);assert.ok(l.tools.some(t=>t.name==='prepare_json_validation'));
+            const p=await call('tools/call',{name:'prepare_json_validation',arguments:{records:[{id:'preview-test'}],requiredFields:['id']}},modern);assert.equal(JSON.parse(p.content[0].text).execution_authorized,false);
+          }
+          console.log('Cloudflare preview HTTP checks passed; no payment executed');
+          JS
