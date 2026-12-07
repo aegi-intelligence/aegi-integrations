@@ -33,7 +33,15 @@ async function mcp(req){
   conversion(req,"mcp_protocol","error_"+code,method);return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
  if(!q||q.jsonrpc!=="2.0"||typeof q.method!=="string")return err(-32600,"Invalid request");
  if(q.id===undefined)return new Response(null,{status:202});
- const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success",undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:data});};
+ const supported=["2026-07-28","2025-11-25","2025-06-18","2025-03-26"];
+ const meta=q.params?._meta??{};
+ const version=meta["io.modelcontextprotocol/protocolVersion"]??req.headers.get("MCP-Protocol-Version");
+ const modern=version==="2026-07-28"||q.method==="server/discover";
+ const serverInfo={name:"aegi-discovery",version:"0.4.7"};
+ if(version&&!supported.includes(version))return reply({jsonrpc:"2.0",id:q.id,error:{code:-32022,message:"Unsupported protocol version",data:{supported,requested:version}}},400);
+ if(q.method==="server/discover"){conversion(req,"mcp_discover","success");return reply({jsonrpc:"2.0",id:q.id,result:{resultType:"complete",supportedVersions:supported,capabilities:{tools:{},resources:{},prompts:{}},_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}});}
+ 
+ const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success",undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
  if(q.method==="initialize")return result({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-11-25",capabilities:{tools:{},resources:{},prompts:{}},serverInfo:{name:"aegi-discovery",version:"0.4.6"}});
  if(q.method==="ping")return result({});
  if(q.method==="tools/list")return result({tools:mcpTools});
