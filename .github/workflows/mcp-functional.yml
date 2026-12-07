@@ -11,7 +11,13 @@ jobs:
         with:
           node-version: '22'
       - run: |
-          node --input-type=module <<'JS'
+          cat > /tmp/aegi-loader.mjs <<'LOADER'
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === 'cloudflare:workers') return {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true};
+            return nextResolve(specifier,context);
+          }
+          LOADER
+          node --experimental-loader /tmp/aegi-loader.mjs --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import worker from './worker.mjs';
           const version='2026-07-28';
@@ -31,7 +37,6 @@ jobs:
             const unknown=await call('unknown/test',{},modern);assert.equal(unknown.status,modern?404:200);assert.equal(unknown.body.error.code,-32601);
           }
           const mismatch=await call('tools/list',{},true,{'Mcp-Method':'ping'});assert.equal(mismatch.status,400);
-          const note=await call('notifications/initialized',{},false,{},undefined); // explicit notification tested separately
           const n=await worker.fetch(new Request('https://example.test/mcp',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})}),{});assert.equal(n.status,202);
           console.log('MCP functional checks passed; no payment executed');
           JS
