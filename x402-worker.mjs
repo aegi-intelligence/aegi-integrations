@@ -101,7 +101,8 @@ const authorizationTopic = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e
 const address = /^0x[0-9a-f]{40}$/i;
 const hash = /^0x[0-9a-f]{64}$/i;
 const topic = (value) => "0x" + value.slice(2).padStart(64, "0");
-const encode = (value) => btoa(JSON.stringify(value));
+// ASCII-safe JSON preserves Unicode through standard Base64 and legacy atob/JSON.parse clients.
+const encode = (value) => btoa(JSON.stringify(value).replace(/[^\x00-\x7F]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
 
 function reply(status, body, headers = {}) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
