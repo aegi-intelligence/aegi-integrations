@@ -29,7 +29,8 @@ async function mcp(req){
  let q;try{q=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Parse error"}},400);}
  const err=(code,message)=>{
   const known=["initialize","ping","tools/list","tools/call","resources/list","resources/templates/list","resources/read","prompts/list","prompts/get","completion/complete","logging/setLevel","notifications/initialized"];
-  conversion(req,"mcp_protocol","error_"+code,known.includes(q?.method)?q.method:"unknown_or_invalid");return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
+  const method=known.includes(q?.method)?q.method:typeof q?.method==="string"&&/^(?:tools|resources|prompts|completion|logging|notifications|tasks|subscriptions|roots|sampling|elicitation)\/[A-Za-z_]{1,32}$/.test(q.method)?q.method:"unknown_or_invalid";
+  conversion(req,"mcp_protocol","error_"+code,method);return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
  if(!q||q.jsonrpc!=="2.0"||typeof q.method!=="string")return err(-32600,"Invalid request");
  if(q.id===undefined)return new Response(null,{status:202});
  const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success",undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:data});};
@@ -39,6 +40,8 @@ async function mcp(req){
  if(q.method==="resources/list")return result({resources:[]});
  if(q.method==="resources/templates/list")return result({resourceTemplates:[]});
  if(q.method==="prompts/list")return result({prompts:[]});
+ if(q.method==="resources/read")return err(-32002,"Resource not found");
+ if(q.method==="prompts/get")return err(-32602,"Unknown prompt");
  if(q.method==="tools/call"){
  const name=q.params?.name;
  if(name==="get_direct_validation")return result({content:[{type:"text",text:JSON.stringify(directValidation)}]});
