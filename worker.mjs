@@ -29,7 +29,7 @@ async function mcp(req){
  let q;try{q=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Parse error"}},400);}
  const err=(code,message)=>{
   const known=["initialize","ping","tools/list","tools/call","resources/list","resources/templates/list","resources/read","prompts/list","prompts/get","completion/complete","logging/setLevel","notifications/initialized"];
-  const method=known.includes(q?.method)?q.method:typeof q?.method==="string"&&/^(?:tools|resources|prompts|completion|logging|notifications|tasks|subscriptions|roots|sampling|elicitation)\/[A-Za-z_]{1,32}$/.test(q.method)?q.method:"unknown_or_invalid";
+  const method=known.includes(q?.method)||["server/discover","subscriptions/listen","tasks/get","tasks/cancel","roots/list","sampling/createMessage","elicitation/create","notifications/cancelled","notifications/progress"].includes(q?.method)?q.method:"unknown_or_invalid";
   conversion(req,"mcp_protocol","error_"+code,method);return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
  if(!q||q.jsonrpc!=="2.0"||typeof q.method!=="string")return err(-32600,"Invalid request");
  if(q.id===undefined)return new Response(null,{status:202});
