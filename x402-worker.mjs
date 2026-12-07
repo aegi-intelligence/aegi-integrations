@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { paidJsonJournal } from "./prototype/paid-json-http.mjs";
 
 const testPayment = {
   network: "eip155:84532", asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
@@ -78,6 +79,7 @@ export function verifyTransfer(request, env) {
 export class AegiPaymentJournal extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.jsonEnv = env;
     this.payment = selectPayment(env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS calls (
@@ -114,6 +116,7 @@ export class AegiPaymentJournal extends DurableObject {
 
   async fetch(request) {
     try {
+      if (new URL(request.url).pathname === '/validate-json-testnet') return await paidJsonJournal(request,this.jsonEnv,this.ctx);
       return await this.verify(request);
     } catch {
       return reply(503, { status: "indeterminate", reason: "upstream or storage unavailable" });
