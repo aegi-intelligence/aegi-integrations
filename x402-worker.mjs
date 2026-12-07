@@ -48,6 +48,42 @@ function reply(status, body, headers = {}) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
 }
 
+// Discovery challenges are read-only and use the exact settlement requirements.
+function paymentRequirements({ network, asset, amount, payTo, tokenName }) {
+  return { scheme: "exact", network, asset, amount, payTo, maxTimeoutSeconds: 60,
+    extra: { name: tokenName, version: "2" } };
+}
+
+function paymentChallenge(payment) {
+  const description = "Verify a finalized Optimism Mainnet USDC transfer. POST transaction hash, recipient and amount in USDC base units (string). Generate a fresh private random 32-byte hexadecimal Idempotency-Key header per operation; reuse it only for retries. Payment is separate in Base USDC in production.";
+  const bodySchema = { type: "object", properties: {
+    transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
+    recipient: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" },
+    amount: { type: "string", pattern: "^[1-9][0-9]{0,77}$" }
+  }, required: ["transaction", "recipient", "amount"] };
+  const details = {
+    x402Version: 2, error: "Payment required",
+    resource: { url: "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+      description, mimeType: "application/json", serviceName: "AEGI Intelligence",
+      tags: ["USDC", "Optimism", "verification", "data-integrity"] },
+    accepts: [paymentRequirements(payment)],
+    extensions: { bazaar: {
+      info: { input: { type: "http", method: "POST", bodyType: "json",
+        body: { transaction: "0x" + "1".repeat(64), recipient: "0x" + "2".repeat(40), amount: "1000000" } },
+        output: { type: "json" } },
+      schema: { $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object", properties: {
+          input: { type: "object", properties: {
+            type: { const: "http", type: "string" }, method: { type: "string", enum: ["POST"] },
+            bodyType: { const: "json", type: "string" }, body: bodySchema
+          }, required: ["type", "method", "bodyType", "body"], additionalProperties: false },
+          output: { type: "object", properties: { type: { type: "string", const: "json" } }, required: ["type"] }
+        }, required: ["input"] }
+    } }
+  };
+  return reply(402, details, { "PAYMENT-REQUIRED": encode(details) });
+}
+
 async function post(url, body) {
   const response = await fetch(url, {
     method: "POST",
@@ -90,9 +126,15 @@ async function verdict([transaction, recipient, amount]) {
 
 export function verifyTransfer(request, env) {
   if (request.method !== "POST") return reply(405, { error: "POST required" }, { Allow: "POST" });
-  const { payTo, network } = selectPayment(env);
+  const payment = selectPayment(env);
+  const { payTo, network } = payment;
   if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
     return reply(503, { error: "Payment recipient unavailable" });
+  }
+  // An unsigned discovery probe must not require private operation credentials.
+  // Retain unsigned recovery of an existing operation with its private key.
+  if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
+    return paymentChallenge(payment);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -143,10 +185,12 @@ export class AegiPaymentJournal extends DurableObject {
   }
 
   async verify(request) {
+    const signature = request.headers.get("PAYMENT-SIGNATURE");
+    const challenge = () => paymentChallenge(this.payment);
     const key = request.headers.get("Idempotency-Key") ?? "";
-    if (!/^[0-9a-f]{64}$/.test(key)) return reply(400, { error: "Provide a private random Idempotency-Key (32 bytes in hex)" });
+    if (!/^[0-9a-f]{64}$/.test(key)) return !signature ? challenge() : reply(400, { error: "Provide a private random Idempotency-Key (32 bytes in hex)" });
     const reader = request.body?.getReader();
-    if (!reader) return reply(400, { error: "JSON body required" });
+    if (!reader) return !signature ? challenge() : reply(400, { error: "JSON body required" });
     const decoder = new TextDecoder();
     let raw = "";
     let size = 0;
@@ -161,12 +205,12 @@ export class AegiPaymentJournal extends DurableObject {
       raw += decoder.decode(value, { stream: true });
     }
     let body;
-    try { body = JSON.parse(raw + decoder.decode()); } catch { return reply(400, { error: "Invalid JSON" }); }
+    try { body = JSON.parse(raw + decoder.decode()); } catch { return !signature ? challenge() : reply(400, { error: "Invalid JSON" }); }
     const { transaction, recipient, amount } = body ?? {};
     if (typeof transaction !== "string" || !hash.test(transaction)
       || typeof recipient !== "string" || !address.test(recipient)
       || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount)) {
-      return reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
+      return !signature ? challenge() : reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
     }
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
       (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -181,18 +225,8 @@ export class AegiPaymentJournal extends DurableObject {
         { "PAYMENT-RESPONSE": settlement });
     }
 
-    const { network, asset, payTo, facilitator, rpc: paymentRpc, amount: price, tokenName } = this.payment;
-    const requirements = {
-      scheme: "exact", network, asset, amount: price, payTo, maxTimeoutSeconds: 60,
-      extra: { name: tokenName, version: "2" },
-    };
-    const challenge = () => reply(402, { status: "payment_required" }, {
-      "PAYMENT-REQUIRED": encode({ x402Version: 2, accepts: [requirements], resource: {
-        url: request.url, description: "Verify a finalized OP Mainnet USDC transfer",
-        mimeType: "application/json",
-      } }),
-    });
-    const signature = request.headers.get("PAYMENT-SIGNATURE");
+    const { network, asset, payTo, facilitator, rpc: paymentRpc } = this.payment;
+    const requirements = paymentRequirements(this.payment);
     if (!signature || signature.length > 8192) return challenge();
     let proof;
     try { proof = JSON.parse(atob(signature)); } catch { return challenge(); }
