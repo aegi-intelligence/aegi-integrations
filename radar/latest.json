@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-06T19:07:37.394654+00:00",
+  "timestamp": "2026-12-07T07:51:07.439451+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 19,
+  "unique_signals": 26,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 11,
-      "last_7d": 10,
+      "sample_count_30d": 19,
+      "last_7d": 18,
       "previous_7d": 1,
-      "sample_change_pct": 900.0,
-      "engagement_sum": 1,
+      "sample_change_pct": 1700.0,
+      "engagement_sum": 5,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/antonmedv/fx/issues/469",
-        "https://github.com/vallewillian-source/pop-harness/issues/181",
-        "https://github.com/d41sys/bate/issues/590",
-        "https://github.com/geo-gaussian/harry-potter/issues/13",
-        "https://github.com/mojtaba-arvin/django-api-versioning/issues/325"
+        "https://github.com/developing-today/code/issues/20586",
+        "https://github.com/EricWang1358/dsh-web-studyhub/issues/2500",
+        "https://github.com/contributor-top/contributor.top/issues/202",
+        "https://github.com/TheVicky1/Safai_OS/issues/97",
+        "https://github.com/YildirimogCod/incident-copilot/issues/11"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 14,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,10 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/hieu-tran-coding/HW06---API-Testing/issues/9",
-        "https://github.com/strise/spanbolt/issues/422",
-        "https://github.com/ARYAN007H/galleria/issues/47",
-        "https://github.com/atomantic/PortOS/issues/21923"
+        "https://github.com/julianthant/hr-relay/issues/2498",
+        "https://github.com/h0wller/brewmate/issues/146",
+        "https://github.com/stanimirivanov/perfeng-deploy/issues/30",
+        "https://github.com/goddtriffin/json-schema-rs/issues/617",
+        "https://github.com/A-Line-or-Two-of-Code/eShopOnWeb/issues/2"
       ]
     },
     "workflow_reliability": {
@@ -73,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -85,10 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/necto-ai/mason/issues/279",
-        "https://github.com/kefyusuf/persistent-code-graph/issues/20",
-        "https://github.com/aaif-goose/goose/issues/14075",
-        "https://github.com/slavakurilyak/awesome-ai-agents/issues/1178"
+        "https://github.com/sdv-everyware/everyware/issues/119"
       ]
     }
   },
