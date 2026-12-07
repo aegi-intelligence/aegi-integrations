@@ -33,8 +33,67 @@ export function x402Manifest(request, env) {
         scheme: "exact", network, asset, amount, payTo, maxTimeoutSeconds: 60,
         extra: { name: tokenName, version: "2" }
       }]
+    },{
+      url:directUrl,description:directDescription,method:"POST",mimeType:"application/json",
+      accepts:[paymentRequirements(selectPayment(env))]
     }]
   });
+}
+
+const directPath = "/validate-json";
+const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
+const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
+  records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
+  requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
+}};
+const directExample = {records:[{id:"example-1",amount:25},{id:"example-2",amount:30}],requiredFields:["id","amount"]};
+export const directValidation = {url:directUrl,method:"POST",protocol:"x402",x402Version:2,network:"eip155:8453",price_usdc:"0.01",
+  max_records:10,max_body_bytes:4096,description:directDescription,input_schema:directSchema,input_example:directExample,
+  execution_authorized:false,next_step:"Use a compatible x402 HTTP client to POST the JSON input; after explicit payment authorization, retry with PAYMENT-SIGNATURE. No Apify credential required."};
+function validateJson(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+    Object.keys(body).some(k=>!["records","requiredFields"].includes(k))) return null;
+  const {records,requiredFields}=body;
+  if (!Array.isArray(records)||records.length<1||records.length>10||
+      records.some(r=>!r||typeof r!=="object"||Array.isArray(r))||
+      !Array.isArray(requiredFields)||requiredFields.length<1||requiredFields.length>20||
+      requiredFields.some(f=>typeof f!=="string"||!f.trim()||f.length>80)||
+      new Set(requiredFields).size!==requiredFields.length) return null;
+  const issues=[], seen=new Map();
+  records.forEach((r,record_index)=>{
+    requiredFields.forEach((f,field_index)=>{
+      const value=Object.hasOwn(r,f)?r[f]:undefined;
+      if(value===undefined||value===null||(typeof value==="string"&&!value.trim()))
+        issues.push({code:"required_field_empty",record_index,field_index});
+    });
+    if(Object.hasOwn(r,"id")&&((typeof r.id==="string"&&r.id.trim())||Number.isSafeInteger(r.id))){
+      const id=typeof r.id+":"+String(r.id);
+      if(seen.has(id))issues.push({code:"duplicate_id",record_index,first_record_index:seen.get(id)});
+      else seen.set(id,record_index);
+    }
+  });
+  return {status:issues.length?"FAIL":"PASS",validator:"aegi-json-integrity-v1",
+    records_checked:records.length,issue_count:issues.length,issues};
+}
+async function digestText(text) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))),
+    b=>b.toString(16).padStart(2,"0")).join("");
+}
+function directChallenge(payment) {
+  const details={x402Version:2,error:"Payment required",resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
+    accepts:[paymentRequirements(payment)],extensions:{bazaar:{
+      info:{input:{type:"http",method:"POST",bodyType:"json",body:directExample},
+        output:{type:"json",example:{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}}},
+      schema:{$schema:"https://json-schema.org/draft/2020-12/schema",type:"object",properties:{
+        input:{type:"object",properties:{type:{const:"http",type:"string"},method:{type:"string",enum:["POST"]},bodyType:{const:"json",type:"string"},body:directSchema},
+          required:["type","method","bodyType","body"],additionalProperties:false},
+        output:{type:"object",properties:{type:{const:"json",type:"string"},example:{type:"object",properties:{
+          status:{type:"string",enum:["PASS","FAIL"]},validator:{type:"string"},records_checked:{type:"integer"},issue_count:{type:"integer"},
+          issues:{type:"array",items:{type:"object"}},verification_id:{type:"string",pattern:"^[0-9a-f]{64}$"}},required:["status","validator","records_checked","issue_count","issues","verification_id"]}},required:["type","example"]}
+      },required:["input"]}
+    }}};
+  return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 
 const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -143,7 +202,7 @@ export function qualifyBuyer(request, stage = "", network = "") {
   const identity = bot?.signedAgent === true ? "cloudflare_signed_agent" :
     bot?.verifiedBot === true ? "cloudflare_verified_bot" : "unknown";
   const declared = (request.headers.get("AEGI-Payment-Protocol") || "").trim().toLowerCase();
-  const proofPresent = new URL(request.url).pathname === "/verify-transfer" &&
+  const proofPresent = ["/verify-transfer",directPath].includes(new URL(request.url).pathname) &&
     Boolean(request.headers.get("PAYMENT-SIGNATURE"));
   const signal = proofPresent ? "x402_proof_present_unverified" :
     declared === "x402" ? "x402_self_declared" :
@@ -168,7 +227,7 @@ export function qualifyBuyer(request, stage = "", network = "") {
 
 // Server-generated per-request correlation; never log payment signatures, keys, payloads or customer data.
 function audit(request, stage, details = {}) {
-  console.log(JSON.stringify({ event: "payment_stage", route: "/verify-transfer",
+  console.log(JSON.stringify({ event: "payment_stage", route: new URL(request.url).pathname === directPath ? directPath : "/verify-transfer",
     attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details,
     ...qualifyBuyer(request, stage, details.network) }));
 }
@@ -200,7 +259,7 @@ function verifyTransferInner(request, env) {
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
-    return paymentChallenge(payment);
+    return new URL(request.url).pathname===directPath?directChallenge(payment):paymentChallenge(payment);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -253,7 +312,8 @@ export class AegiPaymentJournal extends DurableObject {
 
   async verify(request) {
     const signature = request.headers.get("PAYMENT-SIGNATURE");
-    const challenge = () => paymentChallenge(this.payment);
+    const direct = new URL(request.url).pathname===directPath;
+    const challenge = () => direct?directChallenge(this.payment):paymentChallenge(this.payment);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -282,17 +342,20 @@ export class AegiPaymentJournal extends DurableObject {
     }
     let body;
     try { body = JSON.parse(raw + decoder.decode()); } catch { return !signature ? challenge() : reply(400, { error: "Invalid JSON" }); }
+    const directResult=direct?validateJson(body):null;
+    if(direct&&!directResult){audit(request,"payment_input_rejected",{reason:"invalid_json_validation_input"});return !signature?challenge():reply(400,{error:"Invalid validation batch",schema:directSchema});}
     const { transaction, recipient, amount } = body ?? {};
-    if (typeof transaction !== "string" || !hash.test(transaction)
+    if (!direct && (typeof transaction !== "string" || !hash.test(transaction)
       || typeof recipient !== "string" || !address.test(recipient)
-      || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount)) {
+      || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount))) {
       audit(request, "payment_input_rejected", { reason: "invalid_transfer_input" });
       return !signature ? challenge() : reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
     }
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
       (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const input = [transaction.toLowerCase(), recipient.toLowerCase(), amount];
-    const serialized = JSON.stringify(input);
+    const input = direct ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
+    // Preserve legacy rows and shared authorization uniqueness. Never persist raw JSON records.
+    const serialized = direct ? JSON.stringify(["validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
     if (previous) {
       if (previous.input !== serialized) { audit(request, "payment_conflict", { reason: "retry_input_mismatch" }); return reply(409, { error: "Request key already used" }); }
@@ -324,7 +387,7 @@ export class AegiPaymentJournal extends DurableObject {
     if (verified.isValid !== true) { audit(request, "payment_verification_failed", { reason: "facilitator_rejected" }); return challenge(); }
     audit(request, "payment_verified", { network });
     let result;
-    try { result = await verdict(input); }
+    try { result = direct ? directResult : await verdict(input); }
     catch (error) { audit(request, "transfer_evidence_unavailable", { reason: "rpc_error" }); throw error; }
     if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" }); }
     audit(request, "verification_result_ready", { verdict: result.status });
