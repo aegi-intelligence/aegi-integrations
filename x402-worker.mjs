@@ -137,10 +137,40 @@ async function verdict([transaction, recipient, amount]) {
     : { status: "mismatch", matching_events: 0, ...evidence };
 }
 
+// Qualification is evidence-based and per request, not a persistent agent identity.
+export function qualifyBuyer(request, stage = "", network = "") {
+  const bot = request.cf?.botManagement;
+  const identity = bot?.signedAgent === true ? "cloudflare_signed_agent" :
+    bot?.verifiedBot === true ? "cloudflare_verified_bot" : "unknown";
+  const declared = (request.headers.get("AEGI-Payment-Protocol") || "").trim().toLowerCase();
+  const proofPresent = new URL(request.url).pathname === "/verify-transfer" &&
+    Boolean(request.headers.get("PAYMENT-SIGNATURE"));
+  const signal = proofPresent ? "x402_proof_present_unverified" :
+    declared === "x402" ? "x402_self_declared" :
+    declared === "ap2" ? "ap2_self_declared" : "none";
+  const source = /^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(request.headers.get("User-Agent") || "")
+    ? "self_declared_control" : "unattributed";
+  let buyer_class = identity === "unknown" ? "A0" : "A1";
+  let qualification_evidence = identity === "unknown" ? "no_verified_signal" : identity;
+  if (signal !== "none") { buyer_class = "A2"; qualification_evidence = signal; }
+  // These stages are generated only by server-side verification, not caller headers.
+  // Never treat testnet, recovered responses, or an unverified proof as a new sale.
+  if (network === "eip155:8453" && stage === "payment_verified") {
+    buyer_class = "A3"; qualification_evidence = "facilitator_verified_operation";
+  }
+  if (network === "eip155:8453" && stage === "settlement_recorded") {
+    buyer_class = "A4"; qualification_evidence = "facilitator_settlement_recorded";
+  }
+  return { buyer_class, qualification_evidence, identity_status: identity,
+    payment_signal: signal, source, qualification_version: "1",
+    ...(network === "eip155:84532" ? { testnet: true } : {}) };
+}
+
 // Server-generated per-request correlation; never log payment signatures, keys, payloads or customer data.
 function audit(request, stage, details = {}) {
   console.log(JSON.stringify({ event: "payment_stage", route: "/verify-transfer",
-    attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details }));
+    attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details,
+    ...qualifyBuyer(request, stage, details.network) }));
 }
 export async function verifyTransfer(request, env) {
   const headers = new Headers(request.headers);
@@ -292,7 +322,7 @@ export class AegiPaymentJournal extends DurableObject {
     try { verified = await post(facilitator + "/verify", payment); }
     catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
     if (verified.isValid !== true) { audit(request, "payment_verification_failed", { reason: "facilitator_rejected" }); return challenge(); }
-    audit(request, "payment_verified");
+    audit(request, "payment_verified", { network });
     let result;
     try { result = await verdict(input); }
     catch (error) { audit(request, "transfer_evidence_unavailable", { reason: "rpc_error" }); throw error; }

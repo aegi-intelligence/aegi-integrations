@@ -1,4 +1,4 @@
-import { verifyTransfer, x402Manifest } from "./x402-worker.mjs";
+import { verifyTransfer, x402Manifest, qualifyBuyer } from "./x402-worker.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
 import { privateDashboard } from "./radar/private-dashboard.mjs";
@@ -16,7 +16,7 @@ const mcpTools=[{
 function conversion(req,stage,outcome,method,errorCode){
  const ua=req.headers.get("User-Agent")||"";
  const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(ua)?"self_declared_control":"unattributed";
- console.log(JSON.stringify({event:"conversion_stage",stage,outcome,source,...(method?{rpc_method:method}:{}),...(errorCode?{error_code:errorCode}:{})}));
+ console.log(JSON.stringify({event:"conversion_stage",stage,outcome,...qualifyBuyer(req),source,...(method?{rpc_method:method}:{}),...(errorCode?{error_code:errorCode}:{})}));
 }
 async function mcp(req){
  const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return reply({error:"origin not allowed"},403);
@@ -111,4 +111,13 @@ async function handle(req){
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
-export default {async fetch(req,env){if(new URL(req.url).pathname==="/.well-known/x402.json")return x402Manifest(req,env);if(new URL(req.url).pathname==="/verify-transfer")return verifyTransfer(req,env);if(new URL(req.url).pathname==="/private")return privateDashboard(req,env);const response=await handle(req);const path=new URL(req.url).pathname;const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status}));return response;}};
+export default {async fetch(req,env){
+ const path=new URL(req.url).pathname;
+ if(path==="/verify-transfer")return verifyTransfer(req,env);
+ if(path==="/private")return privateDashboard(req,env);
+ const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req);
+ const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
+ console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
+ method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
+ return response;
+}};
