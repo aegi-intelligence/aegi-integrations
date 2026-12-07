@@ -12,7 +12,7 @@ openapi.paths["/validate-json"]={post:{operationId:"validateJsonDirect",descript
 const mcpTools=[{name:"get_direct_validation",description:"Get AEGI direct paid JSON validation: POST 1–10 records and requiredFields to /validate-json using x402 on Base USDC, fixed 0.01 USDC per batch. No Apify account or token required. Returns instructions only; payment requires explicit authorization and an x402-capable HTTP client.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}},{
  name:"prepare_json_validation",
  description:"Prepare JSON validation: direct x402 for small batches or Apify for other needs.  Send records as a non-empty array of JSON objects and requiredFields as a non-empty array of field names. Example arguments: {\"records\":[{\"id\":\"example-1\"}],\"requiredFields\":[\"id\"]}. Returns an Apify MCP call, direct API request and estimated cost for approval. Does not validate records, send them to Apify, or incur charges.",
- inputSchema:{type:"object",required:["records","requiredFields"],additionalProperties:false,properties:{records:{type:"array",description:"JSON objects to validate. Wrap a single object in an array.",minItems:1,items:{type:"object"},examples:[[{id:"example-1"}]]},requiredFields:{type:"array",description:"Names of fields that must be present in each record.",minItems:1,items:{type:"string",minLength:1},examples:[["id"]]}}},
+ inputSchema:{type:"object",required:["records","requiredFields"],additionalProperties:false,properties:{records:{type:"array",description:"JSON objects to validate. Prefer an array; a single object or JSON-encoded object/array is also normalized.",minItems:1,items:{type:"object"},examples:[[{id:"example-1"}]]},requiredFields:{type:"array",description:"Names of fields that must be present in each record.",minItems:1,items:{type:"string",minLength:1},examples:[["id"]]}}},
  annotations:{readOnlyHint:true,openWorldHint:false}
 },{name:"get_paid_execution",description:"Get direct authenticated Apify execution instructions for AEGI data validation. This tool is free and does not execute or charge. Use the returned endpoint with your own Apify account and explicit budget authorization.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"discover_services",description:"Find candidate services for a functional need in the AEGI curated catalog. Currently one provider; no execution or payments.",inputSchema:{type:"object",required:["query"],properties:{query:{type:"string",maxLength:1024},records:{type:"integer",minimum:1},max_cost_usd:{type:"number",minimum:0},protocols:{type:"array",items:{type:"string"}}}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"list_services",description:"List curated service capabilities, endpoints and estimated prices.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}}];
 function conversion(req,stage,outcome,method,errorCode){
@@ -43,7 +43,10 @@ async function mcp(req){
  const name=q.params?.name;
  if(name==="get_direct_validation")return result({content:[{type:"text",text:JSON.stringify(directValidation)}]});
  if(name==="prepare_json_validation"){
-  const {records,requiredFields}=q.params?.arguments??{};
+  const args=q.params?.arguments??{};
+  let {records,requiredFields}=args;
+  if(typeof records==="string"){try{records=JSON.parse(records);}catch{/* existing validation rejects invalid JSON */}}
+  if(records&&typeof records==="object"&&!Array.isArray(records))records=[records];
   if(!Array.isArray(records)||!records.length||records.some(record=>!record||typeof record!=="object"||Array.isArray(record))){
    return result({isError:true,content:[{type:"text",text:"invalid_records: Put records in a non-empty array of JSON objects. Wrap a single object in an array and parse JSON text before sending it. Retry with arguments shaped like {\"records\":[{\"id\":\"example-1\"}],\"requiredFields\":[\"id\"]}."}]},"invalid_records");
   }
