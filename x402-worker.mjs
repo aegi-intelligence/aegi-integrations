@@ -15,6 +15,28 @@ function selectPayment(env) {
   }
   return { ...testPayment, payTo: env.AEGI_TEST_RECIPIENT };
 }
+// Read-only marketplace discovery; no execution or settlement occurs here.
+export function x402Manifest(request, env) {
+  if (request.method !== "GET") return reply(405, { error: "GET required" }, { Allow: "GET" });
+  const { network, asset, amount, payTo, tokenName } = selectPayment(env);
+  if (network !== "eip155:8453" || !address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
+    return reply(503, { error: "Production payment configuration unavailable" });
+  }
+  return reply(200, {
+    x402Version: 2,
+    resources: [{
+      url: "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+      description: "AEGI USDC Transfer Verification: verify a finalized Optimism Mainnet USDC transfer against its transaction hash, recipient and amount in USDC base units. POST JSON with transaction, recipient and amount (string); include a private random 32-byte hexadecimal Idempotency-Key header. Payment is separate, in Base Mainnet USDC.",
+      method: "POST",
+      mimeType: "application/json",
+      accepts: [{
+        scheme: "exact", network, asset, amount, payTo, maxTimeoutSeconds: 60,
+        extra: { name: tokenName, version: "2" }
+      }]
+    }]
+  });
+}
+
 const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const authorizationTopic = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 const address = /^0x[0-9a-f]{40}$/i;
