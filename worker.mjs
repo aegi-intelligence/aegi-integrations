@@ -29,16 +29,36 @@ async function mcp(req){
  let q;try{q=JSON.parse(new TextDecoder().decode(bytes));}catch{return reply({jsonrpc:"2.0",id:null,error:{code:-32700,message:"Parse error"}},400);}
  const err=(code,message)=>{
   const known=["initialize","ping","tools/list","tools/call","resources/list","resources/templates/list","resources/read","prompts/list","prompts/get","completion/complete","logging/setLevel","notifications/initialized"];
-  conversion(req,"mcp_protocol","error_"+code,known.includes(q?.method)?q.method:"unknown_or_invalid");return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}});};
+  const method=known.includes(q?.method)||["server/discover","subscriptions/listen","tasks/get","tasks/cancel","roots/list","sampling/createMessage","elicitation/create","notifications/cancelled","notifications/progress"].includes(q?.method)?q.method:"unknown_or_invalid";
+  conversion(req,"mcp_protocol","error_"+code,method);return reply({jsonrpc:"2.0",id:q?.id??null,error:{code,message}},(req.headers.get("MCP-Protocol-Version")==="2026-07-28"||q?.params?._meta?.["io.modelcontextprotocol/protocolVersion"]==="2026-07-28")&&code===-32601?404:200);};
  if(!q||q.jsonrpc!=="2.0"||typeof q.method!=="string")return err(-32600,"Invalid request");
  if(q.id===undefined)return new Response(null,{status:202});
- const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success",undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:data});};
+ const supported=["2026-07-28","2025-11-25","2025-06-18","2025-03-26"];
+ const meta=q.params?._meta??{};
+ const version=meta["io.modelcontextprotocol/protocolVersion"]??req.headers.get("MCP-Protocol-Version");
+ const modern=version==="2026-07-28"||q.method==="server/discover";
+ const serverInfo={name:"aegi-discovery",version:"0.4.7"};
+ if(modern&&q.method!=="server/discover"){
+  const headerVersion=req.headers.get("MCP-Protocol-Version"), headerMethod=req.headers.get("Mcp-Method"), headerName=req.headers.get("Mcp-Name");
+  const expectedName=q.method==="tools/call"||q.method==="prompts/get"?q.params?.name:undefined;
+  if(headerVersion!=="2026-07-28"||headerMethod!==q.method||(expectedName!==undefined&&headerName!==expectedName)||(meta["io.modelcontextprotocol/protocolVersion"]!==undefined&&meta["io.modelcontextprotocol/protocolVersion"]!==headerVersion)){
+   conversion(req,"mcp_transport","header_mismatch");
+   return reply({jsonrpc:"2.0",id:q.id,error:{code:-32600,message:"Missing or inconsistent MCP request headers"}},400);
+  }
+ }
+
+ if(version&&!supported.includes(version))return reply({jsonrpc:"2.0",id:q.id,error:{code:-32022,message:"Unsupported protocol version",data:{supported,requested:version}}},400);
+ if(q.method==="server/discover"){conversion(req,"mcp_discover","success");return reply({jsonrpc:"2.0",id:q.id,result:{resultType:"complete",supportedVersions:supported,capabilities:{tools:{},resources:{},prompts:{}},_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}});}
+ 
+ const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services"].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";conversion(req,stage,data.isError?"error":"success",undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
  if(q.method==="initialize")return result({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-11-25",capabilities:{tools:{},resources:{},prompts:{}},serverInfo:{name:"aegi-discovery",version:"0.4.6"}});
  if(q.method==="ping")return result({});
  if(q.method==="tools/list")return result({tools:mcpTools});
  if(q.method==="resources/list")return result({resources:[]});
  if(q.method==="resources/templates/list")return result({resourceTemplates:[]});
  if(q.method==="prompts/list")return result({prompts:[]});
+ if(q.method==="resources/read")return err(-32002,"Resource not found");
+ if(q.method==="prompts/get")return err(-32602,"Unknown prompt");
  if(q.method==="tools/call"){
  const name=q.params?.name;
  if(name==="get_direct_validation")return result({content:[{type:"text",text:JSON.stringify(directValidation)}]});
