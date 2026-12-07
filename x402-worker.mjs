@@ -70,14 +70,27 @@ function paymentChallenge(payment) {
     extensions: { bazaar: {
       info: { input: { type: "http", method: "POST", bodyType: "json",
         body: { transaction: "0x" + "1".repeat(64), recipient: "0x" + "2".repeat(40), amount: "1000000" } },
-        output: { type: "json" } },
+        output: { type: "json", example: {
+          status: "confirmed", matching_event: "0x0",
+          transaction: "0x" + "1".repeat(64), block: 123456789,
+          finalized_height: 123456999, verification_id: "a".repeat(64)
+        } } },
       schema: { $schema: "https://json-schema.org/draft/2020-12/schema",
         type: "object", properties: {
           input: { type: "object", properties: {
             type: { const: "http", type: "string" }, method: { type: "string", enum: ["POST"] },
             bodyType: { const: "json", type: "string" }, body: bodySchema
           }, required: ["type", "method", "bodyType", "body"], additionalProperties: false },
-          output: { type: "object", properties: { type: { type: "string", const: "json" } }, required: ["type"] }
+          output: { type: "object", properties: {
+            type: { type: "string", const: "json" },
+            example: { type: "object", properties: {
+              status: { type: "string", enum: ["confirmed", "mismatch"] },
+              matching_event: { type: "string" },
+              transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
+              block: { type: "integer" }, finalized_height: { type: "integer" },
+              verification_id: { type: "string", pattern: "^[0-9a-f]{64}$" }
+            }, required: ["status", "transaction", "block", "finalized_height", "verification_id"] }
+          }, required: ["type", "example"] }
         }, required: ["input"] }
     } }
   };
