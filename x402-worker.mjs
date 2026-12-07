@@ -26,7 +26,7 @@ export function x402Manifest(request, env) {
     x402Version: 2,
     resources: [{
       url: "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
-      description: "AEGI USDC Transfer Verification: verify a finalized Optimism Mainnet USDC transfer against its transaction hash, recipient and amount in USDC base units. POST JSON with transaction, recipient and amount (string); include a private random 32-byte hexadecimal Idempotency-Key header. Payment is separate, in Base Mainnet USDC.",
+      description: "AEGI USDC Transfer Verification: verify a finalized Optimism Mainnet USDC transfer against its transaction hash, recipient and amount in USDC base units. POST JSON with transaction, recipient and amount (string); Optionally include a private random 32-byte hexadecimal Idempotency-Key header for recovery; otherwise retry with the same signed payment. Payment is separate, in Base Mainnet USDC.",
       method: "POST",
       mimeType: "application/json",
       accepts: [{
@@ -55,7 +55,7 @@ function paymentRequirements({ network, asset, amount, payTo, tokenName }) {
 }
 
 function paymentChallenge(payment) {
-  const description = "Verify a finalized Optimism Mainnet USDC transfer. POST transaction hash, recipient and amount in USDC base units (string). Generate a fresh private random 32-byte hexadecimal Idempotency-Key header per operation; reuse it only for retries. Payment is separate in Base USDC in production.";
+  const description = "Verify a finalized Optimism Mainnet USDC transfer. POST transaction hash, recipient and amount in USDC base units (string). Optional private random 32-byte hexadecimal Idempotency-Key header for recovery; otherwise retry with the same signed payment. Payment is separate in Base USDC in production.";
   const bodySchema = { type: "object", properties: {
     transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
     recipient: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" },
@@ -137,7 +137,30 @@ async function verdict([transaction, recipient, amount]) {
     : { status: "mismatch", matching_events: 0, ...evidence };
 }
 
-export function verifyTransfer(request, env) {
+// Server-generated per-request correlation; never log payment signatures, keys, payloads or customer data.
+function audit(request, stage, details = {}) {
+  console.log(JSON.stringify({ event: "payment_stage", route: "/verify-transfer",
+    attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details }));
+}
+export async function verifyTransfer(request, env) {
+  const headers = new Headers(request.headers);
+  headers.set("x-aegi-attempt-id", crypto.randomUUID());
+  const tracked = new Request(request, { headers });
+  const signed = Boolean(tracked.headers.get("PAYMENT-SIGNATURE"));
+  audit(tracked, "payment_request_received", { signed, method: tracked.method === "POST" ? "POST" : "other" });
+  try {
+    const response = await verifyTransferInner(tracked, env);
+    if (response.status === 402) audit(tracked, "payment_challenge_issued", { signed });
+    if (response.status === 200 && response.headers.has("PAYMENT-RESPONSE"))
+      audit(tracked, "paid_response_returned");
+    audit(tracked, "payment_request_finished", { status: response.status, signed });
+    return response;
+  } catch {
+    audit(tracked, "payment_request_failed", { reason: "worker_or_journal_unavailable" });
+    return reply(503, { status: "indeterminate", reason: "worker or journal unavailable" });
+  }
+}
+function verifyTransferInner(request, env) {
   if (request.method !== "POST") return reply(405, { error: "POST required" }, { Allow: "POST" });
   const payment = selectPayment(env);
   const { payTo, network } = payment;
@@ -193,6 +216,7 @@ export class AegiPaymentJournal extends DurableObject {
     try {
       return await this.verify(request);
     } catch {
+      audit(request, "payment_request_failed", { reason: "upstream_or_storage_unavailable" });
       return reply(503, { status: "indeterminate", reason: "upstream or storage unavailable" });
     }
   }
@@ -200,8 +224,17 @@ export class AegiPaymentJournal extends DurableObject {
   async verify(request) {
     const signature = request.headers.get("PAYMENT-SIGNATURE");
     const challenge = () => paymentChallenge(this.payment);
-    const key = request.headers.get("Idempotency-Key") ?? "";
-    if (!/^[0-9a-f]{64}$/.test(key)) return !signature ? challenge() : reply(400, { error: "Provide a private random Idempotency-Key (32 bytes in hex)" });
+    const suppliedKey = request.headers.get("Idempotency-Key");
+    const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
+    if (signature) audit(request, "payment_signature_received");
+    if (suppliedKey !== null && !validKey) {
+      audit(request, "payment_input_rejected", { reason: "invalid_idempotency_key" });
+      return !signature ? challenge() : reply(400, { error: "Optional Idempotency-Key must be 32 random bytes in lowercase hex" });
+    }
+    if (!validKey && (!signature || signature.length > 8192)) return challenge();
+    // Standard clients need no custom header. Signed-proof retries use a separate
+    // digest domain; unsigned recovery still requires a private caller-supplied key.
+    const key = validKey ? suppliedKey : "aegi-x402-signed-proof-v1:" + signature;
     const reader = request.body?.getReader();
     if (!reader) return !signature ? challenge() : reply(400, { error: "JSON body required" });
     const decoder = new TextDecoder();
@@ -223,6 +256,7 @@ export class AegiPaymentJournal extends DurableObject {
     if (typeof transaction !== "string" || !hash.test(transaction)
       || typeof recipient !== "string" || !address.test(recipient)
       || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount)) {
+      audit(request, "payment_input_rejected", { reason: "invalid_transfer_input" });
       return !signature ? challenge() : reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
     }
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
@@ -231,9 +265,10 @@ export class AegiPaymentJournal extends DurableObject {
     const serialized = JSON.stringify(input);
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
     if (previous) {
-      if (previous.input !== serialized) return reply(409, { error: "Request key already used" });
+      if (previous.input !== serialized) { audit(request, "payment_conflict", { reason: "retry_input_mismatch" }); return reply(409, { error: "Request key already used" }); }
       const settlement = previous.settlement ?? await this.recover(previous);
-      if (!settlement) return reply(409, { status: "settlement_pending_review" });
+      if (!settlement) { audit(request, "settlement_pending_review"); return reply(409, { status: "settlement_pending_review" }); }
+      audit(request, "paid_response_recovered");
       return reply(200, { ...JSON.parse(previous.verdict), verification_id: id, recovered: true },
         { "PAYMENT-RESPONSE": settlement });
     }
@@ -242,20 +277,27 @@ export class AegiPaymentJournal extends DurableObject {
     const requirements = paymentRequirements(this.payment);
     if (!signature || signature.length > 8192) return challenge();
     let proof;
-    try { proof = JSON.parse(atob(signature)); } catch { return challenge(); }
+    try { proof = JSON.parse(atob(signature)); } catch { audit(request, "payment_verification_failed", { reason: "malformed_signature" }); return challenge(); }
     const authorization = proof?.payload?.authorization;
     if (proof?.x402Version !== 2 || !authorization || !address.test(authorization.from ?? "")
       || !hash.test(authorization.nonce ?? "") || typeof authorization.to !== "string"
       || authorization.to.toLowerCase() !== payTo.toLowerCase() || authorization.value !== requirements.amount
       || proof.accepted?.network !== network || proof.accepted?.scheme !== "exact"
       || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
-      || proof.accepted.amount !== requirements.amount) return challenge();
+      || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge(); }
 
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
-    const verified = await post(facilitator + "/verify", payment);
-    if (!verified.isValid) return challenge();
-    const result = await verdict(input);
-    if (!result) return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" });
+    audit(request, "facilitator_verify_started");
+    let verified;
+    try { verified = await post(facilitator + "/verify", payment); }
+    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
+    if (verified.isValid !== true) { audit(request, "payment_verification_failed", { reason: "facilitator_rejected" }); return challenge(); }
+    audit(request, "payment_verified");
+    let result;
+    try { result = await verdict(input); }
+    catch (error) { audit(request, "transfer_evidence_unavailable", { reason: "rpc_error" }); throw error; }
+    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" }); }
+    audit(request, "verification_result_ready", { verdict: result.status });
 
     const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
     const firstBlock = await rpc("eth_blockNumber", [], paymentRpc);
@@ -264,17 +306,23 @@ export class AegiPaymentJournal extends DurableObject {
       "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
       id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock,
     ).toArray();
-    if (!reserved.length) return reply(409, { status: "request_already_in_progress" });
+    if (!reserved.length) { audit(request, "payment_conflict", { reason: "authorization_or_key_already_reserved" }); return reply(409, { status: "request_already_in_progress" }); }
 
     // Commit the reservation before requesting an irreversible settlement.
     await this.ctx.storage.sync();
-    const settled = await post(facilitator + "/settle", payment);
-    if (!settled.success || settled.network !== network || !hash.test(settled.transaction ?? "")) {
+    audit(request, "settlement_started");
+    let settled;
+    try { settled = await post(facilitator + "/settle", payment); }
+    catch (error) { audit(request, "settlement_failed", { reason: "facilitator_response_unavailable", uncertain: true }); throw error; }
+    if (settled.success !== true || settled.network !== network || !hash.test(settled.transaction ?? "")) {
+      audit(request, "settlement_failed", { reason: "settlement_unconfirmed", uncertain: true });
       return reply(409, { status: "settlement_pending_review" });
     }
+    audit(request, "settlement_reported_success", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
     const header = encode(settled);
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
     await this.ctx.storage.sync();
+    audit(request, "settlement_recorded", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
     return reply(200, { ...result, verification_id: id }, { "PAYMENT-RESPONSE": header });
   }
 }
