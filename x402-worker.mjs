@@ -251,12 +251,15 @@ export async function verifyTransfer(request, env) {
   }
 }
 function verifyTransferInner(request, env) {
-  if (request.method !== "POST") return reply(405, { error: "POST required" }, { Allow: "POST" });
+  const direct = new URL(request.url).pathname === directPath;
+  if (request.method !== "POST" && !(direct && request.method === "GET")) return reply(405, { error: "POST required" }, { Allow: direct ? "GET, POST" : "POST" });
   const payment = selectPayment(env);
   const { payTo, network } = payment;
   if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
     return reply(503, { error: "Payment recipient unavailable" });
   }
+  // GET is discovery only: never forward credentials or execute a paid operation.
+  if (direct && request.method === "GET") return directChallenge(payment);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
