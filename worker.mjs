@@ -123,6 +123,28 @@ async function mcp(req){
  }
  return err(-32601,"Method not found");
 }
+const demandTerms = {
+ transfer_verification:["transfer","transfert","refund","remboursement","reconciliation","rapprochement"],
+ json_integrity:["json","schema","duplicate","doublon","integrity"],
+};
+const networkTerms = ["optimism","base","solana","polygon","arbitrum","ethereum","avalanche","linea"];
+
+function recordDiscoveryDemand(terms, results, route, req) {
+ const needs=Object.entries(demandTerms).filter(([,words])=>words.some(word=>terms.has(word))).map(([need])=>need);
+ const networks=networkTerms.filter(network=>terms.has(network));
+ const transfer=needs.includes("transfer_verification");
+ const mentionsOtherNetwork=transfer&&networks.some(network=>network!=="optimism");
+ if(results.length&&!mentionsOtherNetwork)return;
+ console.log(JSON.stringify({
+  event:"discovery_demand",route,
+  outcome:results.length?"candidate_found":"no_candidate",
+  needs:needs.length?needs:["unclassified"],
+  networks,
+  coverage_signal:mentionsOtherNetwork?"review_requested_network":"no_candidate",
+  source:/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(req.headers.get("User-Agent")||"")?"self_declared_control":"unattributed"
+ }));
+}
+
 async function handle(req){
  const path=new URL(req.url).pathname;
  if(req.method==="GET"&&path==="/dashboard")return new Response(dashboard,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}});
@@ -159,6 +181,7 @@ async function handle(req){
  return matched.length&&hasCryptoIntent?[{id:cryptoService.id,score:matched.length/terms.size,matched_terms:matched,protocol:cryptoService.protocol,endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification,verified:false,execution_authorized:false}]:[];
 })():[]).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
  conversion(req,path==="/match"?"match":"discover",results.length?"candidate_found":"no_candidate");
+ recordDiscoveryDemand(terms,results,path,req);
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
  }catch{return reply({error:"invalid request"},400);}
 }
