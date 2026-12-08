@@ -1,0 +1,9 @@
+# AEGI Data Integrity community node (experimental)
+A prototype service-integration node for n8n, not a generic flow-control node. It calls the AEGI hosted Apify Actor and returns the selected record only after an unambiguous integrity PASS. No other action is performed.
+
+The node accepts exactly one record with id (string), action (string), and amount (finite number). Other fields are not transmitted. Configure the AEGI API credential using your own Apify API token. Enable Billable Validation only after reviewing pricing and approving data disclosure; keep it a fixed operator setting, not an expression from agent input. Keep error handling set to Stop Workflow. Downstream must check explicit PASS and use only the returned record; enforce separate business authorization and idempotency. Do not retry potentially billable calls automatically. Start with synthetic data. This node is not an authorization or antifraud service.
+
+Development: npm install; npm run build; npm run lint; npm run dev. Use the official n8n node CLI to review/scaffold and test the package before submission. No runtime third-party dependencies, no filesystem or environment access in node code. The package is private by default. Compile, lint, test in a real n8n instance, verify live response correlation and pricing, review security and verify ownership of the proposed npm name before enabling publishing. Publish only through a separately approved GitHub Actions workflow with npm provenance. Submit via the n8n Creator Portal only after release. Acceptance is not guaranteed, particularly because n8n excludes generic logic/flow-control nodes. No marketplace listing or production readiness is claimed.
+
+Pricing: https://apify.com/aegi-intelligence/aegi-data-integrity-checker
+Verification guidelines: https://docs.n8n.io/connect/create-nodes/build-your-node/reference/verification-guidelines.md
