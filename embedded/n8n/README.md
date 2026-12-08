@@ -1,0 +1,5 @@
+# n8n reusable gate (prototype)
+
+Import AEGI-Reusable-Pre-Execution-Gate.json into a test instance. Configure Header Auth with your own Apify token. Review provider pricing and data disclosure before editing ENABLE_HOSTED_CALL to true in the preparation node; it defaults to false. The caller must send one synthetic record with id, action and amount. Configure Execute Sub-workflow to wait for completion and stop on error. Continue only on explicit PASS and use the exact returned record. Never enable continue-on-fail on the caller's gate. Authorization, action idempotency and business checks remain separate. Use only a simulated downstream action until tested. No live run or n8n import has yet been performed for this prototype. The HTTP node timeout is not a guaranteed end-to-end deadline. Inspect instance execution retention and access controls before using real data.
+
+Test cases: disabled hosted call, missing field, valid synthetic record, FAIL, INCOMPLETE, empty response, duplicate result, timeout, invalid credential. Hosted tests may incur charges; do not run without approval.
