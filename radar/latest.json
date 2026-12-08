@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-08T07:36:08.599072+00:00",
+  "timestamp": "2026-12-08T19:15:56.895387+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 28,
+  "unique_signals": 20,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 21,
-      "last_7d": 20,
+      "sample_count_30d": 14,
+      "last_7d": 13,
       "previous_7d": 1,
-      "sample_change_pct": 1900.0,
-      "engagement_sum": 2,
+      "sample_change_pct": 1200.0,
+      "engagement_sum": 7,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/SiddharthMuramkar/patent/issues/19",
-        "https://github.com/yologdev/yopedia/issues/1103",
-        "https://github.com/OWASP/Nest/issues/6042",
-        "https://github.com/ctrl0477/alfred-ai-workflow/issues/1",
-        "https://github.com/svg153/copilot-model-router/issues/748"
+        "https://github.com/desireco/zhex/issues/273",
+        "https://github.com/SharePoint/sp-dev-docs/issues/11117",
+        "https://github.com/barakbl/mifal/issues/520",
+        "https://github.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/issues/28",
+        "https://github.com/ithyaash3090/AI-Predictive-and-Adaptive-Ventilator-System-MIMIC-IV/issues/160"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 7,
-      "last_7d": 7,
+      "sample_count_30d": 6,
+      "last_7d": 6,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/speko-tw/inspect-flow/issues/955",
-        "https://github.com/Bennybenny124/RLOOP_RobotArena/issues/46",
-        "https://github.com/w3c-cg/vc-haip/issues/11",
-        "https://github.com/melodyecarma/recite-ready/issues/13",
-        "https://github.com/daniel-kindl/dkstack/issues/479"
+        "https://github.com/w3c/a11y-request/issues/204",
+        "https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-2/issues/88",
+        "https://github.com/robinmwaniki/employment-management-system/issues/178",
+        "https://github.com/w3c/vc-di-quantum-resistant/issues/62",
+        "https://github.com/merickvaughn/lifting-logbook/issues/1865"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 7,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,7 +86,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Chestnuts-Sisyphus/gittok/issues/2244"
+        "https://github.com/agentic-os-org/ANOLISA/issues/12016",
+        "https://github.com/SharePoint/sp-dev-docs/issues/11117"
       ]
     }
   },
