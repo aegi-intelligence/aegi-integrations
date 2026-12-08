@@ -1,0 +1,46 @@
+name: Platform integration candidate checks
+on:
+  pull_request:
+    paths:
+      - 'embedded/n8n-community/**'
+      - 'embedded/python/aegi_*'
+      - '.github/workflows/platform-candidates.yml'
+permissions:
+  contents: read
+jobs:
+  community-node-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: embedded/n8n-community
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm run lint
+      - run: npm pack --dry-run --ignore-scripts
+  framework-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENAI_AGENTS_DISABLE_TRACING: '1'
+      LANGSMITH_TRACING: 'false'
+      APIFY_TOKEN: ''
+      OPENAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r embedded/python/requirements-framework-tests.txt
+      - name: Import and construct experimental hooks
+        working-directory: embedded/python
+        run: python -c "from aegi_langchain_middleware import AegiMiddleware; from aegi_openai_guardrail import build_aegi_input_guardrail; AegiMiddleware(tool_names=['simulate_order']); build_aegi_input_guardrail()"
