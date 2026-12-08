@@ -1,4 +1,14 @@
 
+
+## Discover the USDC transfer verification service
+
+Use the MCP tool `get_transfer_verification`, or search `POST /discover` for “verify an Optimism USDC refund by transaction hash, recipient and amount”. The discovery tool returns instructions and does not authorize payment.
+
+The check compares a finalized native USDC transfer on Optimism Mainnet with the expected hash, recipient and amount. The x402 service fee is 0.01 USDC on Base Mainnet. Use the live `PAYMENT-REQUIRED` header for payment terms.
+
+- [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json)
+- [Machine-readable x402 manifest](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json)
+
 # AEGI Integrations
 
 **Validate before you execute.**
