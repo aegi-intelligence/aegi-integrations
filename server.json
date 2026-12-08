@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.aegi-intelligence/json-validation-data-integrity",
-  "title": "JSON Validation & Data Integrity | AEGI",
-  "description": "Prepare JSON validation for missing required fields, with an Apify cost estimate and approval step.",
-  "version": "0.4.4",
+  "title": "AEGI | JSON Integrity & USDC Transfer Verification",
+  "description": "Discover x402 JSON validation and finalized Optimism USDC transfer verification. Apify available.",
+  "version": "0.4.8",
   "repository": {
     "url": "https://github.com/aegi-intelligence/aegi-integrations",
     "source": "github"

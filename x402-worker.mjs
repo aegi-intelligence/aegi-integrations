@@ -25,8 +25,8 @@ export function x402Manifest(request, env) {
   return reply(200, {
     x402Version: 2,
     resources: [{
-      url: "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
-      description: "AEGI USDC Transfer Verification: verify a finalized Optimism Mainnet USDC transfer against its transaction hash, recipient and amount in USDC base units. POST JSON with transaction, recipient and amount (string); Optionally include a private random 32-byte hexadecimal Idempotency-Key header for recovery; otherwise retry with the same signed payment. Payment is separate, in Base Mainnet USDC.",
+      url: transferVerification.url,
+      description: transferVerification.description,
       method: "POST",
       mimeType: "application/json",
       accepts: [{
@@ -114,22 +114,33 @@ function paymentRequirements({ network, asset, amount, payTo, tokenName }) {
     extra: { name: tokenName, version: "2" } };
 }
 
+const transferInputSchema = {type:"object",properties:{
+  transaction:{type:"string",pattern:"^0x[0-9a-fA-F]{64}$"},
+  recipient:{type:"string",pattern:"^0x[0-9a-fA-F]{40}$"},
+  amount:{type:"string",pattern:"^[1-9][0-9]{0,77}$",description:"Expected USDC amount in base units. 1000000 equals 1 USDC."}
+},required:["transaction","recipient","amount"]};
+export const transferVerification = {
+  url:"https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+  method:"POST",protocol:"x402",x402Version:2,
+  description:"Verify a finalized native USDC transfer on Optimism Mainnet against its transaction hash, recipient and amount. Useful for payment and refund reconciliation. Payment for the check is separate, in Base Mainnet USDC.",
+  verified_network:"eip155:10",payment_network:livePayment.network,price_usdc:"0.01",
+  tags:["USDC","Optimism","verification","data-integrity","transfer","refund","reconciliation"],
+  input_schema:transferInputSchema,
+  input_example:{transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:"1000000"},
+  execution_authorized:false,
+  next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
+};
 function paymentChallenge(payment) {
-  const description = "Verify a finalized Optimism Mainnet USDC transfer. POST transaction hash, recipient and amount in USDC base units (string). Optional private random 32-byte hexadecimal Idempotency-Key header for recovery; otherwise retry with the same signed payment. Payment is separate in Base USDC in production.";
-  const bodySchema = { type: "object", properties: {
-    transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
-    recipient: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" },
-    amount: { type: "string", pattern: "^[1-9][0-9]{0,77}$" }
-  }, required: ["transaction", "recipient", "amount"] };
+  const {description, input_schema: bodySchema} = transferVerification;
   const details = {
     x402Version: 2, error: "Payment required",
-    resource: { url: "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+    resource: { url: transferVerification.url,
       description, mimeType: "application/json", serviceName: "AEGI Intelligence",
-      tags: ["USDC", "Optimism", "verification", "data-integrity"] },
+      tags: transferVerification.tags },
     accepts: [paymentRequirements(payment)],
     extensions: { bazaar: {
       info: { input: { type: "http", method: "POST", bodyType: "json",
-        body: { transaction: "0x" + "1".repeat(64), recipient: "0x" + "2".repeat(40), amount: "1000000" } },
+        body: transferVerification.input_example },
         output: { type: "json", example: {
           status: "confirmed", matching_event: "0x0",
           transaction: "0x" + "1".repeat(64), block: 123456789,
