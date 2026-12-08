@@ -7,7 +7,8 @@ export class Aegi implements INodeType {
     name: 'aegi',
     icon: 'file:aegi.svg',
     group: [],
-    usableAsTool: false,
+    // An undefined descriptor leaves the node unavailable as an agent tool.
+    usableAsTool: undefined,
     version: 1,
     description: 'Validate selected action records using the hosted AEGI service',
     defaults: { name: 'AEGI Data Integrity' },
