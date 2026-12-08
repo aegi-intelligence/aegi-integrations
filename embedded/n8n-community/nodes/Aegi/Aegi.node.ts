@@ -7,6 +7,7 @@ export class Aegi implements INodeType {
     name: 'aegi',
     icon: 'file:aegi.svg',
     group: [],
+    usableAsTool: false,
     version: 1,
     description: 'Validate selected action records using the hosted AEGI service',
     defaults: { name: 'AEGI Data Integrity' },
