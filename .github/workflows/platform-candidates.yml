@@ -25,6 +25,8 @@ jobs:
       - name: Generate official strict-mode configuration
         run: npx --no-install n8n-node cloud-support enable
       - run: npm run build
+      - name: Test compiled node without API calls
+        run: node --test gate.test.cjs
       - run: npm run lint
       - run: npm pack --dry-run --ignore-scripts
   framework-import:
