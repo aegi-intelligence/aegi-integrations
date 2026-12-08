@@ -1,0 +1,109 @@
+{
+  "name": "AEGI — Reusable Pre-Execution Gate (experimental)",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "46dc58aa-59d2-40a8-bec9-551d2c78c235",
+      "name": "When called by workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Operator configuration: never map this flag or policy from agent input.\nconst ENABLE_HOSTED_CALL = false;\nif (!ENABLE_HOSTED_CALL) throw new Error('AEGI: operator must explicitly enable hosted calls; charges may apply');\nconst items = $input.all();\nif (items.length !== 1) throw new Error('AEGI: exactly one input required');\nconst r = items[0].json;\nif (typeof r.id !== 'string' || !r.id.trim() || typeof r.action !== 'string' || !r.action.trim() || typeof r.amount !== 'number' || !Number.isFinite(r.amount)) throw new Error('AEGI: invalid required fields');\nreturn [{json:{records:[{id:r.id,action:r.action,amount:r.amount}]}}];"
+      },
+      "id": "07271933-947d-4b41-ba8b-fca9f5be2079",
+      "name": "Prepare selected record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/aegi-intelligence~aegi-data-integrity-checker/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=\n{{ JSON.stringify({\n  records: $json.records,\n  requiredFields: [\"id\", \"action\", \"amount\"],\n  strictMode: false,\n  options: {\n    checkDuplicates: true,\n    uniqueField: \"id\",\n    allowEmptyStrings: false,\n    fieldTypes: {\n      id: \"string\",\n      action: \"string\",\n      amount: \"number\"\n    }\n  }\n}) }}\n",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        0
+      ],
+      "id": "9399c763-9bb2-47f0-97f2-585b3afbb15a",
+      "name": "Call AEGI Validator",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=$input.all().map(i=>i.json);\nconst results=rows.length===1 && Array.isArray(rows[0]) ? rows[0] : rows;\nif(results.length!==1 || results[0]?.index!==0 || results[0]?.status!=='PASS' || !Array.isArray(results[0]?.issues) || results[0].issues.length!==0) throw new Error('AEGI: verification failed or incomplete');\nreturn [{json:{status:'PASS',record:$('Prepare selected record').first().json.records[0],verificationSource:'AEGI_APIFY_API'}}];"
+      },
+      "id": "a3123b43-5d80-4264-8c57-84bf6886b204",
+      "name": "Verify AEGI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When called by workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare selected record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare selected record": {
+      "main": [
+        [
+          {
+            "node": "Call AEGI Validator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call AEGI Validator": {
+      "main": [
+        [
+          {
+            "node": "Verify AEGI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}
