@@ -1,0 +1,77 @@
+name: AEGI n8n guarded npm staging
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: aegi-n8n-npm-release
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: embedded/n8n-community
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - name: Require reviewed locked experimental release manifest
+        run: |
+          test -f package-lock.json
+          node -e 'const p=require("./package.json"); if(p.private!==false || p.name!=="n8n-nodes-aegi-validation" || !/^0\.[0-9]+\.[0-9]+-alpha\.[0-9]+$/.test(p.version) || !p.peerDependencies?.["n8n-workflow"] || p.peerDependencies["n8n-workflow"]==="*") process.exit(1)'
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fail on high or critical development/build-chain advisories
+        run: npm audit --audit-level=high
+      - name: Fail on high or critical production advisories
+        run: npm audit --omit=dev --audit-level=high
+      - run: npx --no-install n8n-node cloud-support enable
+      - run: npm run build
+      - run: npm run lint
+      - run: node --test gate.test.cjs
+      - name: Create reviewed tarball and digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/aegi-npm"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/aegi-npm"
+          cd "$RUNNER_TEMP/aegi-npm"
+          sha256sum ./*.tgz > SHA256SUMS
+          tar -tzf ./*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aegi-n8n-reviewed-tarball
+          path: ${{ runner.temp }}/aegi-npm/
+          if-no-files-found: error
+  stage:
+    needs: qualify
+    # Disabled unless maintainer explicitly authorizes this exact commit after
+    # all documented real-instance and release checks, and configures npm OIDC.
+    if: ${{ vars.AEGI_NPM_RELEASE_APPROVED_SHA == github.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://registry.npmjs.org
+      - name: Install staging-capable npm CLI
+        run: npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: aegi-n8n-reviewed-tarball
+          path: release
+      - name: Check exact artifact and stage only
+        working-directory: release
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(find . -maxdepth 1 -name '*.tgz' | wc -l)" -eq 1
+          npm stage publish ./n8n-nodes-aegi-validation-*.tgz --access public --tag alpha --ignore-scripts --provenance
