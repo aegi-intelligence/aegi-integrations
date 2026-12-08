@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Generate official strict-mode configuration
+        run: npx --no-install n8n-node cloud-support enable
       - run: npm run build
       - run: npm run lint
       - run: npm pack --dry-run --ignore-scripts
