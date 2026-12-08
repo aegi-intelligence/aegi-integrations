@@ -1,0 +1,47 @@
+{
+  "name": "n8n-nodes-aegi-validation",
+  "version": "0.1.0",
+  "description": "AEGI hosted data integrity validation for n8n",
+  "license": "MIT",
+  "author": {
+    "name": "Cyril Malglaive"
+  },
+  "homepage": "https://github.com/aegi-intelligence/aegi-integrations/tree/embedded-validation-v1/embedded/n8n-community",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aegi-intelligence/aegi-integrations.git",
+    "directory": "embedded/n8n-community"
+  },
+  "keywords": [
+    "n8n-community-node-package",
+    "aegi",
+    "data-validation"
+  ],
+  "files": [
+    "dist"
+  ],
+  "private": true,
+  "scripts": {
+    "build": "n8n-node build",
+    "lint": "n8n-node lint",
+    "dev": "n8n-node dev"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/AegiApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Aegi/Aegi.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "^0.23.0",
+    "typescript": "5.9.3",
+    "eslint": "^9.39.0"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}
