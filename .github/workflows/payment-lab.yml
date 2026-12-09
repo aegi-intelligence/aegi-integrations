@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - payments-lab/**
+      - worker.mjs
+      - x402-worker.mjs
+      - package.json
+      - wrangler.jsonc
       - docs/mpp-ap2-qualification.md
       - .github/workflows/payment-lab.yml
   workflow_dispatch:
@@ -72,3 +76,45 @@ jobs:
         with:
           node-version: '22'
       - run: node --test payments-lab/mandate-verifier-lab.test.mjs
+  worker-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: node --test tests/payment-interop-offline.test.mjs
+      - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/aegi-worker-build
+      - name: Qualify actual Worker runtime (local only; no signing or settlement)
+        run: |
+          set -eu
+          npx --no-install wrangler dev --local --ip 127.0.0.1 --port 8789 --var AEGI_ENABLE_MAINNET_SETTLEMENT:0 --var AEGI_ENABLE_MPP:1 --var AEGI_ENABLE_MPP_MAINNET:0 --var MPP_SECRET_KEY:synthetic-offline-worker-qualification-secret > /tmp/aegi-worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-worker.log' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8789/health > /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:8789';
+          const headers={'Content-Type':'application/json','Idempotency-Key':'a'.repeat(64)};
+          const body=JSON.stringify({records:[{id:'offline'}],requiredFields:['id']});
+          const pre=await fetch(base+'/validate-json-mpp',{method:'OPTIONS'});
+          assert.equal(pre.status,204);
+          assert.match(pre.headers.get('access-control-allow-headers')??'',/Authorization/);
+          const mpp=await fetch(base+'/validate-json-mpp',{method:'POST',headers,body});
+          assert.equal(mpp.status,402);
+          assert.match(mpp.headers.get('www-authenticate')??'',/Payment\s/i);
+          assert.equal(mpp.headers.get('payment-required'),null);
+          assert.equal(mpp.headers.get('payment-receipt'),null);
+          const old=await fetch(base+'/validate-json',{method:'POST',headers:{'Content-Type':'application/json'},body});
+          assert.equal(old.status,402);
+          assert.equal(JSON.parse(atob(old.headers.get('payment-required'))).accepts[0].network,'eip155:84532');
+          console.log('Local Worker native MPP and existing x402 unsigned challenges PASS');
+          JS
