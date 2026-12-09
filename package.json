@@ -7,5 +7,9 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "mppx": "0.22.10",
+    "viem": "2.58.10"
   }
 }
