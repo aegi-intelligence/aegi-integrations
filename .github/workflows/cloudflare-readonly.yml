@@ -6,7 +6,7 @@ jobs:
   diagnose:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     environment: cloudflare-readonly
     env:
       CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -82,6 +82,38 @@ jobs:
               }
               console.log(JSON.stringify({check:label,timeframe,scope:'worker service; not version-specific',counts_available:usable,counts:usable?counters:null,sampling_possible:estimated,abr_level:typeof result.statistics?.abr_level==='number'?result.statistics.abr_level:null}));
             }
+          }
+          // POST-specific event counts; never count repeated stage logs as separate requests.
+          const paymentRoutes=['/validate-json','/verify-transfer'];
+          const discoveryRoutes=['/mcp','/discover','/match','other'];
+          const eq=(key,value,type='string')=>({key,type,operation:'eq',value});
+          const any=(key,allowed,type='string')=>({kind:'group',filterCombination:'or',filters:allowed.map(v=>eq(key,v,type))});
+          async function grouped(label,hours,filters,field,allowed,type='string'){
+            const timeframe={from:to-hours*3600000,to};
+            const query={queryId:'aegi-post-'+label,timeframe,dry:true,view:'calculations',chartType:'aggregate',ignoreSeries:true,limit:30,parameters:{
+              calculations:[{operator:'count',alias:'event_count'}],filterCombination:'and',
+              filters:[eq('$metadata.service','aegi-integrations'),...filters,any(field,allowed,type)],
+              groupBys:[{type,value:field}],limit:30}};
+            const result=await get(label,'/accounts/'+account+'/workers/observability/telemetry/query',query);
+            const rows=result?.calculations?.[0]?.aggregates;
+            if(!Array.isArray(rows)){console.log(JSON.stringify({check:label,counts_available:false}));return;}
+            const counters=Object.fromEntries(allowed.map(k=>[k,0]));
+            let usable=true,estimated=false;
+            for(const row of rows){
+              const values=Array.isArray(row.groups)?row.groups.flatMap(g=>typeof g==='string'||typeof g==='number'?[g]:g&&typeof g==='object'?Object.values(g):[]):[];
+              const keys=[...new Set(values.filter(v=>allowed.includes(v)))];
+              if(keys.length!==1||!Number.isFinite(row.value)||row.value<0){usable=false;continue;}
+              counters[keys[0]]+=row.value;
+              if(row.sampleInterval!==1)estimated=true;
+            }
+            console.log(JSON.stringify({check:label,timeframe,counts_available:usable,counts:usable?counters:null,sampling_possible:estimated,abr_level:typeof result.statistics?.abr_level==='number'?result.statistics.abr_level:null}));
+          }
+          for(const hours of [1,24]){
+            await grouped('x402_post_requests_'+hours+'h',hours,[eq('stage','payment_request_received'),eq('method','POST')],'route',paymentRoutes);
+            await grouped('x402_post_stages_'+hours+'h',hours,[eq('event','payment_stage'),eq('$workers.event.request.method','POST')],'stage',stages);
+            await grouped('discovery_post_'+hours+'h',hours,[eq('event','discovery_request'),eq('method','POST')],'route',discoveryRoutes);
+            // MPP finished log has no application-level method field. Use Cloudflare request metadata.
+            await grouped('mpp_post_status_'+hours+'h',hours,[eq('event','mpp_request_finished'),eq('$workers.event.request.method','POST')],'status',[200,400,402,405,409,413,429,500,502,503],'number');
           }
           if(!active?.versions?.length||!Array.isArray(bindings))process.exitCode=1;
           JS
