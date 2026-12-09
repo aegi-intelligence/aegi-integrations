@@ -47,7 +47,7 @@ export async function nativeMppBridge(request,{enabled,recipient,secretKey,journ
   const amount=live?'10000':'1000';
   const requirements={scheme:'exact',network,asset,amount,payTo:recipient,maxTimeoutSeconds:60,
     extra:{name:live?'USD Coin':'USDC',version:'2'}};
-  let journalReply=null;
+  let journalReply=null, journalAttempted=false;
   const payment=Mppx.create({secretKey,requireHttps:true,methods:[evm.charge({
     currency:live?evm.assets.base.USDC:evm.assets.baseSepolia.USDC,recipient,
     // SDK checks signature and challenge binding before calling this function.
@@ -64,6 +64,7 @@ export async function nativeMppBridge(request,{enabled,recipient,secretKey,journ
       const internal=new Request(new URL('/validate-json',url.origin),{method:'POST',
         headers:{'Content-Type':'application/json','PAYMENT-SIGNATURE':encode(proof),
           'Idempotency-Key':key,'x-aegi-attempt-id':crypto.randomUUID()},body:raw});
+      journalAttempted=true;
       const result=await journal.fetch(internal);
       if(result.status!==200)throw Error('Journal declined or settlement uncertain; do not retry another protocol');
       const encoded=result.headers.get('PAYMENT-RESPONSE');
@@ -82,6 +83,7 @@ export async function nativeMppBridge(request,{enabled,recipient,secretKey,journ
     const result=await payment.evm.charge({amount:live?'0.01':'0.001',digest:true,scope,
       description:'AEGI deterministic JSON validation'})(input);
     if(result.status===402){
+      if(journalAttempted)return json(409,{status:'reconciliation_required',reason:'Do not switch payment protocols'});
       const headers=new Headers(result.challenge.headers);
       headers.delete('PAYMENT-REQUIRED');
       return new Response(result.challenge.body,{status:result.challenge.status,headers});
