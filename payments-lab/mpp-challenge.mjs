@@ -13,6 +13,8 @@ export function createMppChallengeLab({ recipient, secretKey }) {
     methods: [evm.charge({
       currency: evm.assets.baseSepolia.USDC,
       recipient,
+      // Required by the SDK even for challenge generation. Never settle in this lab.
+      settle: async () => { throw new Error('Settlement disabled in qualification lab'); },
     })],
   });
   return async request => {
