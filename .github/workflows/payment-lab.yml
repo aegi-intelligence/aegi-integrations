@@ -1,0 +1,63 @@
+name: MPP challenge lab and x402 preview smoke
+on:
+  pull_request:
+    paths:
+      - payments-lab/**
+      - docs/mpp-ap2-qualification.md
+      - .github/workflows/payment-lab.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mpp-challenge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: payments-lab
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+  x402-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unsigned CORS and challenge smoke on reviewed PR16 preview
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin = 'https://aegi-lab.example.test';
+          const base = 'https://3a32a7a2-aegi-integrations.malglaivecyril.workers.dev';
+          for (const [path, body] of [
+            ['/validate-json', {records:[{id:'aegi-offline-smoke'}],requiredFields:['id']}],
+            ['/verify-transfer',{transaction:'0x'+'1'.repeat(64),recipient:'0x'+'2'.repeat(40),amount:'1000000'}]
+          ]) {
+            const pre = await fetch(base+path,{method:'OPTIONS',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,payment-signature'},redirect:'error',signal:AbortSignal.timeout(10000)});
+            assert.equal(pre.status,204);
+            assert.equal(pre.headers.get('access-control-allow-origin'),'*');
+            assert.match(pre.headers.get('access-control-allow-headers')??'',/PAYMENT-SIGNATURE/i);
+            assert.equal(pre.headers.get('access-control-allow-credentials'),null);
+            const challenge = await fetch(base+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','User-Agent':'AEGI-controlled-preview/1.0'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
+            assert.equal(challenge.status,402);
+            assert.equal(challenge.headers.get('access-control-allow-origin'),'*');
+            assert.match(challenge.headers.get('access-control-expose-headers')??'',/PAYMENT-REQUIRED/i);
+            const encoded=challenge.headers.get('payment-required');
+            assert.ok(encoded);
+            const terms=JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
+            assert.deepEqual(terms,await challenge.json());
+            assert.equal(terms.x402Version,2);
+            assert.equal(terms.accepts[0].network,'eip155:84532','preview must remain testnet');
+            assert.equal(challenge.headers.get('payment-response'),null);
+            console.log(path+' unsigned preview smoke PASS');
+          }
+          JS
