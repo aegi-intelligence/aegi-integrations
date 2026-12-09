@@ -51,7 +51,7 @@ const directExample = {records:[{id:"example-1",amount:25},{id:"example-2",amoun
 export const directValidation = {url:directUrl,method:"POST",protocol:"x402",x402Version:2,network:"eip155:8453",price_usdc:"0.01",
   max_records:10,max_body_bytes:4096,description:directDescription,input_schema:directSchema,input_example:directExample,
   execution_authorized:false,next_step:"Use a compatible x402 HTTP client to POST the JSON input; after explicit payment authorization, retry with PAYMENT-SIGNATURE. No Apify credential required."};
-function validateJson(body) {
+export function validateJson(body) {
   if (!body || typeof body !== "object" || Array.isArray(body) ||
     Object.keys(body).some(k=>!["records","requiredFields"].includes(k))) return null;
   const {records,requiredFields}=body;
