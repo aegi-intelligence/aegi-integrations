@@ -1,0 +1,50 @@
+name: Cloudflare read-only diagnostics
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: cloudflare-readonly
+    env:
+      CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+      CF_READ_TOKEN: ${{ secrets.CF_READ_TOKEN }}
+    steps:
+      - name: Inspect active deployment and allowlisted bindings
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const token=process.env.CF_READ_TOKEN;
+          const account=process.env.CF_ACCOUNT_ID;
+          if(!token||!/^[a-f0-9]{32}$/i.test(account??''))throw Error('Missing read-only token or account ID');
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/aegi-integrations';
+          async function get(suffix){
+            const r=await fetch(base+suffix,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+            if(!r.ok)throw Error('Cloudflare HTTP '+r.status);
+            const data=await r.json();
+            if(data.success!==true)throw Error('Cloudflare read failed');
+            return data.result;
+          }
+          const data=await get('/deployments');
+          const active=data.deployments?.[0];
+          if(!active?.versions?.length)throw Error('No active deployment returned');
+          const uuid=/^[a-f0-9-]{36}$/i;
+          const versions=active.versions.map(v=>{
+            if(!uuid.test(v.version_id)||!Number.isFinite(v.percentage))throw Error('Invalid deployment data');
+            return {version_id:v.version_id,traffic_percentage:v.percentage};
+          });
+          console.log(JSON.stringify({deployment_created_on:active.created_on,active_versions:versions},null,2));
+          // The metadata permission covers script settings, not version detail.
+          // Settings may describe the latest configuration, not every active version.
+          const settings=await get('/settings');
+          const bindings=settings?.bindings;
+          if(!Array.isArray(bindings))throw Error('Script settings bindings unavailable');
+          const find=n=>bindings.find(b=>b.name===n);
+          const safeFlag=b=>b?.type==='plain_text'&&['0','1'].includes(b.text)?b.text:(b?'unexpected type or value':'missing');
+          console.log(JSON.stringify({scope:'script settings; not version-specific',
+            flags:Object.fromEntries(['AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT'].map(n=>[n,safeFlag(find(n))])),
+            mpp_secret_present:find('MPP_SECRET_KEY')?.type==='secret_text',
+            journal_present:find('AEGI_PAYMENT_JOURNAL')?.type==='durable_object_namespace'},null,2));
+          JS
