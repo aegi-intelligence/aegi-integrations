@@ -16,35 +16,38 @@ jobs:
         shell: bash
         run: |
           node --input-type=module <<'JS'
-          const token=process.env.CF_READ_TOKEN;
-          const account=process.env.CF_ACCOUNT_ID;
-          if(!token||!/^[a-f0-9]{32}$/i.test(account??''))throw Error('Missing read-only token or account ID');
-          const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/aegi-integrations';
-          async function get(suffix){
-            const r=await fetch(base+suffix,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
-            if(!r.ok)throw Error('Cloudflare HTTP '+r.status);
-            const data=await r.json();
-            if(data.success!==true)throw Error('Cloudflare read failed');
-            return data.result;
+          const token=(process.env.CF_READ_TOKEN??'').trim();
+          const account=(process.env.CF_ACCOUNT_ID??'').trim();
+          if(!token||!/^[a-f0-9]{32}$/i.test(account))throw Error('Missing read-only token or account ID');
+          const api='https://api.cloudflare.com/client/v4';
+          const base='/accounts/'+account+'/workers/scripts';
+          async function get(label,path){
+            try {
+              const r=await fetch(api+path,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+              const data=await r.json();
+              // Never print upstream error messages or raw responses.
+              const codes=Array.isArray(data.errors)?data.errors.map(e=>e.code).filter(Number.isSafeInteger):[];
+              console.log(JSON.stringify({check:label,http:r.status,success:data.success===true,error_codes:codes}));
+              return r.ok&&data.success===true?data.result:null;
+            } catch {console.log(JSON.stringify({check:label,status:'network_or_response_error'}));return null;}
           }
-          const data=await get('/deployments');
-          const active=data.deployments?.[0];
-          if(!active?.versions?.length)throw Error('No active deployment returned');
+          const verified=await get('token_verify','/user/tokens/verify');
+          if(verified)console.log(JSON.stringify({token_active:verified.status==='active'}));
+          const list=await get('worker_list',base);
+          if(Array.isArray(list))console.log(JSON.stringify({expected_worker_found:list.some(w=>w.id==='aegi-integrations'),worker_count:list.length}));
+          const data=await get('deployments',base+'/aegi-integrations/deployments');
+          const active=(Array.isArray(data)?data:data?.deployments)?.[0];
           const uuid=/^[a-f0-9-]{36}$/i;
-          const versions=active.versions.map(v=>{
-            if(!uuid.test(v.version_id)||!Number.isFinite(v.percentage))throw Error('Invalid deployment data');
-            return {version_id:v.version_id,traffic_percentage:v.percentage};
-          });
-          console.log(JSON.stringify({deployment_created_on:active.created_on,active_versions:versions},null,2));
-          // The metadata permission covers script settings, not version detail.
-          // Settings may describe the latest configuration, not every active version.
-          const settings=await get('/settings');
+          if(active?.versions?.length)console.log(JSON.stringify({active_versions:active.versions.filter(v=>uuid.test(v.version_id)&&Number.isFinite(v.percentage)).map(v=>({version_id:v.version_id,traffic_percentage:v.percentage}))}));
+          const settings=await get('settings',base+'/aegi-integrations/settings');
           const bindings=settings?.bindings;
-          if(!Array.isArray(bindings))throw Error('Script settings bindings unavailable');
-          const find=n=>bindings.find(b=>b.name===n);
-          const safeFlag=b=>b?.type==='plain_text'&&['0','1'].includes(b.text)?b.text:(b?'unexpected type or value':'missing');
-          console.log(JSON.stringify({scope:'script settings; not version-specific',
-            flags:Object.fromEntries(['AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT'].map(n=>[n,safeFlag(find(n))])),
-            mpp_secret_present:find('MPP_SECRET_KEY')?.type==='secret_text',
-            journal_present:find('AEGI_PAYMENT_JOURNAL')?.type==='durable_object_namespace'},null,2));
+          if(Array.isArray(bindings)){
+            const find=n=>bindings.find(b=>b.name===n);
+            const safeFlag=b=>b?.type==='plain_text'&&['0','1'].includes(b.text)?b.text:(b?'unexpected type or value':'missing');
+            console.log(JSON.stringify({scope:'script settings; not version-specific',
+              flags:Object.fromEntries(['AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT'].map(n=>[n,safeFlag(find(n))])),
+              mpp_secret_present:find('MPP_SECRET_KEY')?.type==='secret_text',
+              journal_present:find('AEGI_PAYMENT_JOURNAL')?.type==='durable_object_namespace'},null,2));
+          }
+          if(!active?.versions?.length||!Array.isArray(bindings))process.exitCode=1;
           JS
