@@ -13,7 +13,7 @@ function selectPayment(env) {
   if (env.AEGI_ENABLE_MAINNET_SETTLEMENT === "1") {
     return { ...livePayment, payTo: env.AEGI_PROD_RECIPIENT };
   }
-  return { ...testPayment, payTo: env.AEGI_TEST_RECIPIENT };
+  return { ...testPayment, ...(env.AEGI_ENABLE_MPP === "1" ? { facilitator: "https://facilitator.payai.network" } : {}), payTo: env.AEGI_TEST_RECIPIENT };
 }
 // Read-only marketplace discovery; no execution or settlement occurs here.
 export function x402Manifest(request, env) {
