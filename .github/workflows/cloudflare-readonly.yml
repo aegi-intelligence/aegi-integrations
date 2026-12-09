@@ -6,7 +6,7 @@ jobs:
   diagnose:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     environment: cloudflare-readonly
     env:
       CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
@@ -21,9 +21,9 @@ jobs:
           if(!token||!/^[a-f0-9]{32}$/i.test(account))throw Error('Missing read-only token or account ID');
           const api='https://api.cloudflare.com/client/v4';
           const base='/accounts/'+account+'/workers/scripts';
-          async function get(label,path){
+          async function get(label,path,body){
             try {
-              const r=await fetch(api+path,{method:'GET',headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+              const r=await fetch(api+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(15000)});
               const data=await r.json();
               // Never print upstream error messages or raw responses.
               const codes=Array.isArray(data.errors)?data.errors.map(e=>e.code).filter(Number.isSafeInteger):[];
@@ -48,6 +48,40 @@ jobs:
               flags:Object.fromEntries(['AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT'].map(n=>[n,safeFlag(find(n))])),
               mpp_secret_present:find('MPP_SECRET_KEY')?.type==='secret_text',
               journal_present:find('AEGI_PAYMENT_JOURNAL')?.type==='durable_object_namespace'},null,2));
+          }
+          // Secret listing returns names and types, not plaintext. Emit only one boolean.
+          const secrets=await get('secret_names',base+'/aegi-integrations/secrets');
+          console.log(JSON.stringify({mpp_secret_listed:Array.isArray(secrets)?secrets.some(s=>s.name==='MPP_SECRET_KEY'):null}));
+          // Temporary, non-persisted aggregate queries. No raw telemetry or arbitrary group values are logged.
+          const stages=['payment_request_received','payment_challenge_issued','payment_signature_received','payment_verified','payment_verification_failed','settlement_reported_success','settlement_recorded','settlement_failed','paid_response_returned'];
+          const events=['discovery_request','mpp_request_finished'];
+          const to=Date.now();
+          for(const hours of [1,24]){
+            for(const [field,allowed] of [['stage',stages],['event',events]]){
+              const label='observability_'+hours+'h_'+field;
+              const timeframe={from:to-hours*3600000,to};
+              const filter=(key,value)=>({key,type:'string',operation:'eq',value});
+              const query={queryId:'aegi-readonly-'+hours+'h-'+field,timeframe,dry:true,view:'calculations',chartType:'aggregate',ignoreSeries:true,limit:30,parameters:{
+                calculations:[{operator:'count',alias:'event_count'}],filterCombination:'and',
+                filters:[filter('$metadata.service','aegi-integrations'),{kind:'group',filterCombination:'or',filters:allowed.map(v=>filter(field,v))}],
+                groupBys:[{type:'string',value:field}],limit:30
+              }};
+              const result=await get(label,'/accounts/'+account+'/workers/observability/telemetry/query',query);
+              if(!Array.isArray(result?.calculations)){console.log(JSON.stringify({check:label,counts_available:false}));continue;}
+              const rows=result.calculations[0]?.aggregates;
+              if(!Array.isArray(rows)){console.log(JSON.stringify({check:label,counts_available:false}));continue;}
+              const counters=Object.fromEntries(allowed.map(k=>[k,0]));
+              let usable=true, estimated=false;
+              for(const row of rows){
+                // Support only the documented group array and a single allowlisted string group.
+                const values=Array.isArray(row.groups)?row.groups.flatMap(g=>typeof g==='string'?[g]:g&&typeof g==='object'?Object.values(g):[]):[];
+                const keys=[...new Set(values.filter(v=>typeof v==='string'&&allowed.includes(v)))];
+                if(keys.length!==1||!Number.isFinite(row.value)||row.value<0){usable=false;continue;}
+                counters[keys[0]]+=row.value;
+                if(row.sampleInterval!==1)estimated=true;
+              }
+              console.log(JSON.stringify({check:label,timeframe,scope:'worker service; not version-specific',counts_available:usable,counts:usable?counters:null,sampling_possible:estimated,abr_level:typeof result.statistics?.abr_level==='number'?result.statistics.abr_level:null}));
+            }
           }
           if(!active?.versions?.length||!Array.isArray(bindings))process.exitCode=1;
           JS
