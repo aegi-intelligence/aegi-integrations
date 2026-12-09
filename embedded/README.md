@@ -50,3 +50,20 @@ Track active external integrations, repeated invocations per integration, succes
 - https://docs.n8n.io/flow-logic/subworkflows/
 - https://openai.github.io/openai-agents-python/guardrails/
 - https://reference.langchain.com/python/langchain/agents/middleware
+
+## Contract 0.2 candidate SDKs
+The Python module `aegi_contract` and JavaScript subpath `./contract` expose
+`execute_contract_validated` / `executeContractValidated`. The operator supplies
+a trusted transport and independent authentication callback, explicitly opts in,
+and defines the allowlisted fields, policy, action and time budget. The adapter
+generates a request ID, retains exact request bytes, checks the authenticated
+correlated verdict and executes the original validated snapshot only on PASS.
+A transport must enforce its own deadline and never retry an uncertain payment.
+There is no default hosted 0.2 validator, automatic payment, or trust shortcut.
+Offline tests use synthetic fixtures; the callbacks in those tests are not
+production authentication. Existing n8n and framework integrations still use
+the experimental hosted Apify adapter, not the new wire contract.
+The candidate SDK source versions are Python 0.2.0a1 and JS 0.2.0-alpha.1;
+this does not publish either registry package.
+See [draft 0.2](protocol/PRE-EXECUTION-VALIDATION-draft-0.2.md).
+The read-only public discovery path is /.well-known/aegi-validation.json.
