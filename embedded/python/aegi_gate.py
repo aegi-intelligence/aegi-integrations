@@ -56,6 +56,9 @@ def execute_validated(action, record, *, required_fields, field_types,
     if (not isinstance(required_fields, (list, tuple)) or not required_fields
         or any(not isinstance(key, str) or not key for key in required_fields)
         or not isinstance(field_types, dict)
+        or not field_types
+        or any(type(key) is not str or not key or value not in ("string", "number", "boolean")
+               for key, value in field_types.items())
         or not set(required_fields).issubset(field_types)):
         raise ValidationBlocked("Explicit validation policy required")
     if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
@@ -63,8 +66,16 @@ def execute_validated(action, record, *, required_fields, field_types,
     try:
         # Use the same normalized JSON snapshot for validation and execution.
         snapshot = json.loads(json.dumps(record, allow_nan=False))
-        if any(key not in snapshot or snapshot[key] is None for key in required_fields):
+        if any(key not in snapshot for key in required_fields):
             raise ValidationBlocked("Required field missing locally")
+        # No unapproved fields may reach the hosted service.
+        for key, value in snapshot.items():
+            kind = field_types.get(key)
+            valid = ((kind == "string" and type(value) is str and bool(value.strip())) or
+                     (kind == "boolean" and type(value) is bool) or
+                     (kind == "number" and type(value) in (int, float) and math.isfinite(value)))
+            if not valid:
+                raise ValidationBlocked("Invalid or non-allowlisted field")
         payload = {"records": [copy.deepcopy(snapshot)],
                    "requiredFields": list(required_fields), "strictMode": False,
                    "options": {"allowEmptyStrings": False,
