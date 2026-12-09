@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test payments-lab/mandate-verifier-lab.test.mjs
+      - run: node --test payments-lab/mandate-verifier-lab.test.mjs payments-lab/ap2-closed-content.test.mjs
   worker-runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 8
