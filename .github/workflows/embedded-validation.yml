@@ -48,3 +48,7 @@ jobs:
       - name: Verify npm archive (no publish)
         working-directory: embedded/javascript
         run: npm pack --dry-run --ignore-scripts --offline
+      - name: Shared contract 0.2 correlation vectors (Python and JavaScript)
+        run: |
+          python -m unittest discover -s embedded/protocol -p test_correlation.py -v
+          node --test embedded/protocol/correlation.test.mjs
