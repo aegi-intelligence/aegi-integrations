@@ -1,0 +1,24 @@
+name: AP2 reference SDK qualification
+on:
+  pull_request:
+    paths:
+      - payments-lab/ap2-reference-sdk-tests.py
+      - .github/workflows/ap2-reference-sdk.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned reference SDK in isolated CI environment
+        run: python -m pip install "ap2 @ git+https://github.com/google-agentic-commerce/AP2.git@e1ea56db72a6385bce3e5c1112b3a56ce60acb43"
+      - name: Synthetic delegated mandate verification
+        run: python payments-lab/ap2-reference-sdk-tests.py
