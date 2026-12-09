@@ -88,12 +88,12 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm audit --omit=dev --audit-level=high
-      - run: node --test tests/payment-interop-offline.test.mjs
+      - run: node --test tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs
       - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/aegi-worker-build
       - name: Qualify actual Worker runtime (local only; no signing or settlement)
         run: |
           set -eu
-          npx --no-install wrangler dev --local --ip 127.0.0.1 --port 8789 --var AEGI_ENABLE_MAINNET_SETTLEMENT:0 --var AEGI_ENABLE_MPP:1 --var AEGI_ENABLE_MPP_MAINNET:0 --var MPP_SECRET_KEY:synthetic-offline-worker-qualification-secret > /tmp/aegi-worker.log 2>&1 &
+          npx --no-install wrangler dev --local --ip 127.0.0.1 --port 8789 --var AEGI_ENABLE_MAINNET_SETTLEMENT:0 --var AEGI_ENABLE_MCP_X402:1 --var AEGI_ENABLE_MPP:1 --var AEGI_ENABLE_MPP_MAINNET:0 --var MPP_SECRET_KEY:synthetic-offline-worker-qualification-secret > /tmp/aegi-worker.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-worker.log' EXIT
           for i in $(seq 1 45); do
@@ -117,4 +117,25 @@ jobs:
           assert.equal(old.status,402);
           assert.equal(JSON.parse(atob(old.headers.get('payment-required'))).accepts[0].network,'eip155:84532');
           console.log('Local Worker native MPP and existing x402 unsigned challenges PASS');
+          const rpc=async (method,params,modern=false)=>{
+            const headers={'Content-Type':'application/json',...(modern?{'MCP-Protocol-Version':'2026-07-28','Mcp-Method':method,...(method==='tools/call'?{'Mcp-Name':params.name}:{})}:{})};
+            const response=await fetch(base+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+            assert.equal(response.status,200);return (await response.json()).result;
+          };
+          for(const modern of [false,true]){
+            const list=await rpc('tools/list',{},modern);
+            assert.ok(list.tools.some(t=>t.name==='validate_json_paid'));
+            assert.ok(list.tools.some(t=>t.name==='verify_usdc_transfer_paid'));
+            for(const [name,args] of [['validate_json_paid',JSON.parse(body)],['verify_usdc_transfer_paid',{transaction:'0x'+'1'.repeat(64),recipient:'0x'+'2'.repeat(40),amount:'1000000'}]]){
+              const challenge=await rpc('tools/call',{name,arguments:args},modern);
+              assert.equal(challenge.isError,true);
+              assert.deepEqual(JSON.parse(challenge.content[0].text),challenge.structuredContent);
+              assert.equal(challenge.structuredContent.resource.url,'mcp://tool/'+name);
+              assert.equal(challenge.structuredContent.accepts[0].network,'eip155:84532');
+              assert.equal(challenge.structuredContent.accepts[0].amount,'1000');
+              assert.equal(challenge._meta?.['x402/payment-response'],undefined);
+            }
+          }
+          console.log('Native MCP tools and testnet x402 challenges PASS');
+
           JS
