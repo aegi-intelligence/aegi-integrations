@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-08T19:15:56.895387+00:00",
+  "timestamp": "2026-12-09T08:04:01.352307+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -21,11 +21,11 @@
   "unique_signals": 20,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 14,
-      "last_7d": 13,
+      "sample_count_30d": 15,
+      "last_7d": 14,
       "previous_7d": 1,
-      "sample_change_pct": 1200.0,
-      "engagement_sum": 7,
+      "sample_change_pct": 1300.0,
+      "engagement_sum": 8,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/desireco/zhex/issues/273",
-        "https://github.com/SharePoint/sp-dev-docs/issues/11117",
-        "https://github.com/barakbl/mifal/issues/520",
-        "https://github.com/bonellisystems/DeepSeek-V4.1-Flash-Pico-4x-DGX-Spark/issues/28",
-        "https://github.com/ithyaash3090/AI-Predictive-and-Adaptive-Ventilator-System-MIMIC-IV/issues/160"
+        "https://github.com/brainboxemb/tool.rs.cbpf.remote/issues/24",
+        "https://github.com/VaerLebox/CC-Setup/issues/51",
+        "https://github.com/earendil-works/pi/issues/12940",
+        "https://github.com/crewAIInc/crewAI/issues/10373",
+        "https://github.com/Shital24650/RegReport/issues/20"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
+      "sample_count_30d": 4,
+      "last_7d": 4,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,10 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/w3c/a11y-request/issues/204",
-        "https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-2/issues/88",
-        "https://github.com/robinmwaniki/employment-management-system/issues/178",
-        "https://github.com/w3c/vc-di-quantum-resistant/issues/62",
-        "https://github.com/merickvaughn/lifting-logbook/issues/1865"
+        "https://github.com/allenai/olmocr/issues/493",
+        "https://github.com/JacobDoucet/forge/issues/393",
+        "https://github.com/strobes-test/demo-test-306/issues/100025",
+        "https://github.com/DivyangDankhara/WePaid/issues/59"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +73,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 7,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,8 +85,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/agentic-os-org/ANOLISA/issues/12016",
-        "https://github.com/SharePoint/sp-dev-docs/issues/11117"
+        "https://github.com/BestNathan/nession/issues/5196"
       ]
     }
   },
