@@ -243,22 +243,47 @@ function audit(request, stage, details = {}) {
     attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details,
     ...qualifyBuyer(request, stage, details.network) }));
 }
+// Public HTTP API only: explicit wallet proof or private recovery key, never ambient
+// cookies or browser credentials. Do not apply this policy to private dashboards.
+const paymentCors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+};
+function withPaymentCors(response) {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(paymentCors)) headers.set(name, value);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+function paymentPreflight(request) {
+  const methods = new URL(request.url).pathname === directPath ? "GET, POST, OPTIONS" : "POST, OPTIONS";
+  return new Response(null, {status:204, headers:{
+    ...paymentCors,
+    "Access-Control-Allow-Methods": methods,
+    "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, Idempotency-Key, AEGI-Payment-Protocol, X-PAYMENT",
+    "Access-Control-Max-Age": "300",
+    "Cache-Control": "no-store"
+  }});
+}
 export async function verifyTransfer(request, env) {
+  if (request.method === "OPTIONS") return paymentPreflight(request);
   const headers = new Headers(request.headers);
   headers.set("x-aegi-attempt-id", crypto.randomUUID());
   const tracked = new Request(request, { headers });
   const signed = Boolean(tracked.headers.get("PAYMENT-SIGNATURE"));
-  audit(tracked, "payment_request_received", { signed, method: tracked.method === "POST" ? "POST" : "other" });
+  // Header presence is a diagnostic only, never proof or authorization.
+  const legacy = Boolean(tracked.headers.get("X-PAYMENT"));
+  const protocol_hint = signed && legacy ? "both" : signed ? "v2_header" : legacy ? "legacy_header" : "none";
+  audit(tracked, "payment_request_received", { signed, protocol_hint, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
   try {
     const response = await verifyTransferInner(tracked, env);
     if (response.status === 402) audit(tracked, "payment_challenge_issued", { signed });
     if (response.status === 200 && response.headers.has("PAYMENT-RESPONSE"))
       audit(tracked, "paid_response_returned");
     audit(tracked, "payment_request_finished", { status: response.status, signed });
-    return response;
+    return withPaymentCors(response);
   } catch {
     audit(tracked, "payment_request_failed", { reason: "worker_or_journal_unavailable" });
-    return reply(503, { status: "indeterminate", reason: "worker or journal unavailable" });
+    return withPaymentCors(reply(503, { status: "indeterminate", reason: "worker or journal unavailable" }));
   }
 }
 function verifyTransferInner(request, env) {
