@@ -1,0 +1,12 @@
+{
+  "name": "aegi-payment-interop-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test mpp-challenge.test.mjs"
+  },
+  "dependencies": {
+    "mppx": "0.22.10",
+    "viem": "2.57.19"
+  }
+}
