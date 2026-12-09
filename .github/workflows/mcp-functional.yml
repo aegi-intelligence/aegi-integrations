@@ -40,7 +40,13 @@ jobs:
           }
           const mismatch=await call('tools/list',{},true,{'Mcp-Method':'ping'});assert.equal(mismatch.status,400);
           const n=await worker.fetch(new Request('https://example.test/mcp',{method:'POST',body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})}),{});assert.equal(n.status,202);
-          console.log('MCP functional checks passed; no payment executed');
+          const discoveryRequest=()=>new Request('https://example.test/.well-known/aegi-discovery.json');
+          const cfg={AEGI_ENABLE_MAINNET_SETTLEMENT:'1',AEGI_ENABLE_MPP:'1',AEGI_ENABLE_MPP_MAINNET:'1',AEGI_PROD_RECIPIENT:'0x'+'1'.repeat(40),MPP_SECRET_KEY:'synthetic-fixture-only-not-production'};
+          for(const [env,expected] of [[cfg,true],[{...cfg,MPP_SECRET_KEY:undefined},false],[{...cfg,AEGI_ENABLE_MPP_MAINNET:'0'},false],[{...cfg,AEGI_ENABLE_MAINNET_SETTLEMENT:'0'},false]]){
+            const r=await worker.fetch(discoveryRequest(),env);const b=await r.json();assert.equal(Boolean(b.operations.native_mpp_validation),expected);
+            if(expected){assert.equal(b.operations.native_mpp_validation.price_usdc,'0.01');assert.equal(b.operations.native_mpp_validation.execution_authorized,false);}
+          }
+          console.log('MCP and gated MPP discovery checks passed; no payment executed');
           JS
 
       - name: Probe Cloudflare preview without payment
