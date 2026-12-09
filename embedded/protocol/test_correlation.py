@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 import unittest
-from correlation import correlation_pass
+from aegi_contract import correlation_pass
 class Vectors(unittest.TestCase):
     def test_vectors(self):
         f=json.loads(Path(__file__).with_name("correlation-vectors.json").read_text(encoding="utf-8"))
