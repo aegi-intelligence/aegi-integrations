@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'embedded/**'
+      - 'worker.mjs'
       - '.github/workflows/embedded-validation.yml'
   workflow_dispatch:
 permissions:
@@ -51,4 +52,4 @@ jobs:
       - name: Shared contract 0.2 correlation vectors (Python and JavaScript)
         run: |
           PYTHONPATH=embedded/python python -m unittest discover -s embedded/protocol -p test_correlation.py -v
-          node --test embedded/protocol/correlation.test.mjs
+          node --test embedded/protocol/correlation.test.mjs embedded/protocol/public-manifest.test.mjs
