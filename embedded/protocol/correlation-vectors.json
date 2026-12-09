@@ -1,0 +1,129 @@
+{
+  "request": "{\"record\":{\"id\":\"example-1\",\"amount\":25}}",
+  "context": {
+    "contract_version": "0.2",
+    "request_id": "fixture-1",
+    "policy_id": "integrity",
+    "policy_version": "1",
+    "action_type": "create_order"
+  },
+  "reply": {
+    "request_sha256": "9d7ffd2e596495f32e2988b6b00935672c1ce74954c22f0d815024482272bad0",
+    "status": "PASS",
+    "issues": [],
+    "audit_ref": "fixture-receipt"
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "result": true
+    },
+    {
+      "name": "changed request",
+      "request": "{\"record\":{\"id\":\"example-1\",\"amount\":26}}",
+      "result": false
+    },
+    {
+      "name": "reserialized request",
+      "request": "{ \"record\":{\"id\":\"example-1\",\"amount\":25}}",
+      "result": false
+    },
+    {
+      "name": "wrong digest",
+      "reply": {
+        "request_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "result": false
+    },
+    {
+      "name": "wrong request",
+      "reply": {
+        "request_id": "other"
+      },
+      "result": false
+    },
+    {
+      "name": "wrong policy",
+      "reply": {
+        "policy_id": "other"
+      },
+      "result": false
+    },
+    {
+      "name": "wrong policy version",
+      "reply": {
+        "policy_version": "2"
+      },
+      "result": false
+    },
+    {
+      "name": "wrong contract version",
+      "reply": {
+        "contract_version": "0.1"
+      },
+      "result": false
+    },
+    {
+      "name": "wrong action",
+      "reply": {
+        "action_type": "delete_order"
+      },
+      "result": false
+    },
+    {
+      "name": "fail",
+      "reply": {
+        "status": "FAIL"
+      },
+      "result": false
+    },
+    {
+      "name": "incomplete",
+      "reply": {
+        "status": "INCOMPLETE"
+      },
+      "result": false
+    },
+    {
+      "name": "issues",
+      "reply": {
+        "issues": [
+          "duplicate"
+        ]
+      },
+      "result": false
+    },
+    {
+      "name": "malformed issues",
+      "reply": {
+        "issues": null
+      },
+      "result": false
+    },
+    {
+      "name": "missing audit ref",
+      "reply": {
+        "audit_ref": ""
+      },
+      "result": false
+    },
+    {
+      "name": "untrusted channel",
+      "authenticated": false,
+      "result": false
+    },
+    {
+      "name": "late",
+      "timely": false,
+      "result": false
+    },
+    {
+      "name": "self asserted trust",
+      "authenticated": false,
+      "reply": {
+        "authenticated": true
+      },
+      "result": false
+    }
+  ]
+}

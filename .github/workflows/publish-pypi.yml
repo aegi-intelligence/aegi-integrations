@@ -1,0 +1,79 @@
+name: Publish AEGI Python alpha to PyPI
+on:
+  push:
+    branches: [embedded-validation-v1]
+    paths: ['.github/workflows/publish-pypi.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 75b7164f98b9462ba46a93b527f844a67c9f3e40
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify tested core and run offline regression suite
+        working-directory: embedded/python
+        run: |
+          test "$(git hash-object aegi_gate.py)" = "549208a1cb60f4bf454a81eaacd554a2aad32fc0"
+          test "$(git hash-object test_aegi_gate.py)" = "baee5b587d80980281b577bc894221feeb1800ca"
+          python -m unittest -v test_aegi_gate
+      - name: Mark distribution as experimental prerelease
+        working-directory: embedded/python
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("pyproject.toml")
+          s = p.read_text()
+          assert 'version = "0.1.0"' in s
+          s = s.replace('version = "0.1.0"', 'version = "0.1.0a1"')
+          s = s.replace('requires-python =', 'readme = "PYPI-README.md"\nrequires-python =')
+          p.write_text(s)
+          Path("PYPI-README.md").write_text("""# AEGI Embedded Validation — experimental alpha
+          
+          An opt-in Python adapter for the hosted AEGI Apify integrity checker.
+          No requests occur on import; hosted calls are disabled by default.
+          Use synthetic, minimized data only. Review provider pricing and explicitly
+          authorize disclosure and spending before enabling hosted validation.
+          This prototype is not a production security, authorization, fraud,
+          or payment-settlement system. The application must enforce business
+          policies and idempotency independently. Offline tests use simulated
+          responses; live response correspondence and latency are not qualified.
+          
+          Documentation: https://github.com/aegi-intelligence/aegi-integrations/tree/embedded-v0.1.0-alpha.1/embedded
+          """)
+          PY
+      - name: Build and verify wheel
+        run: |
+          python -m pip install build twine
+          python -m build --wheel --outdir "$RUNNER_TEMP/aegi-pypi" embedded/python
+          python -m twine check "$RUNNER_TEMP/aegi-pypi/"*
+          python -m venv "$RUNNER_TEMP/aegi-check"
+          "$RUNNER_TEMP/aegi-check/bin/pip" install --no-index "$RUNNER_TEMP/aegi-pypi/"*.whl
+          "$RUNNER_TEMP/aegi-check/bin/python" -c 'from aegi_gate import execute_validated; assert execute_validated(lambda r:r["id"], {"id":"test"}, required_fields=["id"], field_types={"id":"string"}, allow_paid_call=True, transport=lambda *a:[{"index":0,"status":"PASS","issues":[]}]) == "test"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aegi-python-alpha
+          path: ${{ runner.temp }}/aegi-pypi/*.whl
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: pypi
+      url: https://pypi.org/project/aegi-embedded-validation/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aegi-python-alpha
+          path: dist
+      - name: Publish with PyPI trusted identity
+        uses: pypa/gh-action-pypi-publish@release/v1

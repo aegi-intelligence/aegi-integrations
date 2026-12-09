@@ -1,0 +1,30 @@
+{
+  "name": "@aegi-intelligence/embedded-validation",
+  "version": "0.2.0-alpha.1",
+  "description": "Experimental opt-in AEGI hosted integrity gate",
+  "type": "module",
+  "main": "./aegi-gate.mjs",
+  "exports": {
+    ".": "./aegi-gate.mjs",
+    "./contract": "./aegi-contract.mjs"
+  },
+  "files": [
+    "aegi-gate.mjs",
+    "README.md",
+    "LICENSE",
+    "aegi-contract.mjs"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test aegi-gate.test.mjs aegi-contract.test.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aegi-intelligence/aegi-integrations.git",
+    "directory": "embedded/javascript"
+  },
+  "private": true
+}

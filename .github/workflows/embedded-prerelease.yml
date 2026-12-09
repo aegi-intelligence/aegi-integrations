@@ -1,0 +1,61 @@
+name: Publish experimental core SDK prerelease
+on:
+  push:
+    branches: [embedded-validation-v1]
+    paths: ['.github/workflows/embedded-prerelease.yml']
+permissions:
+  contents: read
+jobs:
+  qualify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test core adapters without API calls
+        run: |
+          (cd embedded/python && python -m unittest -v test_aegi_gate)
+          node --test embedded/javascript/aegi-gate.test.mjs
+      - name: Package Python and JavaScript
+        run: |
+          mkdir -p "$RUNNER_TEMP/aegi-dist"
+          python -m pip wheel --no-deps embedded/python -w "$RUNNER_TEMP/aegi-dist"
+          python -m venv "$RUNNER_TEMP/aegi-smoke"
+          "$RUNNER_TEMP/aegi-smoke/bin/pip" install --no-index "$RUNNER_TEMP/aegi-dist/"*.whl
+          "$RUNNER_TEMP/aegi-smoke/bin/python" -c 'from aegi_gate import execute_validated; assert execute_validated(lambda r:r["id"], {"id":"test"}, required_fields=["id"], field_types={"id":"string"}, allow_paid_call=True, transport=lambda *a:[{"index":0,"status":"PASS","issues":[]}]) == "test"'
+          (cd embedded/javascript && npm pack --ignore-scripts --offline --pack-destination "$RUNNER_TEMP/aegi-dist")
+          (cd "$RUNNER_TEMP/aegi-dist" && sha256sum *.whl *.tgz > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-core-sdk
+          path: ${{ runner.temp }}/aegi-dist/
+          if-no-files-found: error
+  publish-github-prerelease:
+    needs: qualify-and-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: experimental-core-sdk
+          path: dist
+      - name: Publish one experimental release, never overwrite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=embedded-v0.1.0-alpha.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; no overwrite"
+            exit 0
+          fi
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "AEGI Embedded Core SDK 0.1.0 experimental" --notes "Experimental Python and JavaScript core adapters. Offline unit tests and Python installation smoke test required by this workflow. Hosted validation disabled by default; enable only with operator approval of pricing and data disclosure. No production guarantee, payment proof, external adoption, marketplace approval or native framework qualification is claimed. These are core SDK packages only. See README and SHA256SUMS.txt."
