@@ -61,3 +61,14 @@ jobs:
             console.log(path+' unsigned preview smoke PASS');
           }
           JS
+  mandate-crypto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test payments-lab/mandate-verifier-lab.test.mjs
