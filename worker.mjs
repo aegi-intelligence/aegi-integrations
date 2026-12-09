@@ -1,3 +1,4 @@
+import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification } from "./x402-worker.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
@@ -187,6 +188,7 @@ async function handle(req){
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
  if(path==="/private")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req);
