@@ -38,6 +38,14 @@ class GateTests(unittest.TestCase):
             self.call([], allow_paid_call=False)
         self.assertEqual(self.executed, [])
 
+    def test_blocks_unapproved_fields_before_transport(self):
+        for record in ({"id":"test","secret":"synthetic"}, {"id":True}, {"id":" "}, {"id":None}):
+            with self.subTest(record=record):
+                with self.assertRaises(ValidationBlocked):
+                    execute_validated(lambda r:self.fail("unexpected action"), record,
+                        required_fields=["id"], field_types={"id":"string"},
+                        allow_paid_call=True, transport=lambda *a:self.fail("unexpected transport"))
+
     def test_duplicate_result(self):
         with self.assertRaises(ValidationBlocked):
             require_pass([{"index": 0, "status": "PASS", "issues": []}] * 2, 2)
