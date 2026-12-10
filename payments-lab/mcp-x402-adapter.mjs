@@ -9,41 +9,79 @@ export const paidToolNames=["validate_json_paid","verify_usdc_transfer_paid"];
 export function paidToolDefinitions(direct,transfer,mainnet=false){
  const price=mainnet?"0.01 USDC on Base Mainnet":"0.001 test USDC on Base Sepolia";
  return [
- {name:paidToolNames[0],description:"Execute deterministic JSON validation and return PASS or FAIL. Requires authorized native x402 payment of "+price+" per batch (1–10 records, up to 4096 bytes). No external HTTP call or Apify account required.",inputSchema:direct.input_schema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
+ {name:paidToolNames[0],description:"Execute deterministic JSON validation and return PASS or FAIL. Requires authorized native x402 payment of "+price+" per batch (1–10 records, up to 4096 bytes). No external HTTP call or Apify account required. Arguments: {\"records\":[{\"id\":\"example\"}],\"requiredFields\":[\"id\"]}.",inputSchema:direct.input_schema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
  {name:paidToolNames[1],description:"Verify a finalized native USDC transfer on Optimism. Requires authorized native x402 payment of "+price+" per verification; returns a verdict, not a transfer.",inputSchema:{...transfer.input_schema,additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}
  ];
 }
 export async function paidToolCall({req,env,name,args,meta,verifyTransfer,validateJson}){
  const direct=name===paidToolNames[0];
  if(!paidToolNames.includes(name))return failure("unknown_paid_tool");
- const log=(stage,detail={})=>console.log(JSON.stringify({event:"mcp_x402_stage",stage,tool:name,...detail}));
- const valid=plain(args)&&(direct?Boolean(validateJson(args)):Object.keys(args).length===3&&
-   hash.test(args.transaction??"")&&typeof args.transaction==="string"&&typeof args.recipient==="string"&&/^0x[0-9a-f]{40}$/i.test(args.recipient)&&typeof args.amount==="string"&&/^[1-9][0-9]{0,77}$/.test(args.amount));
- if(!valid||bytes(JSON.stringify(args))>4096)return failure("invalid_tool_arguments");
- if(!plain(meta)||req.headers.has("PAYMENT-SIGNATURE")||req.headers.has("X-PAYMENT")||req.headers.has("Idempotency-Key"))return failure("unsupported_or_mixed_payment_transport");
+ const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(req.headers.get("User-Agent")??"")?"self_declared_control":"unattributed";
+ const proofPresent=plain(meta)&&Object.hasOwn(meta,"x402/payment");
+ const log=(stage,detail={})=>console.log(JSON.stringify({event:"mcp_x402_stage",stage,tool:name,source,proof_present:proofPresent,...detail}));
+ const reject=(reason,error="invalid_tool_arguments",extra={})=>{
+   log("rejected",{reason});
+   return failure(error,{reason,...extra});
+ };
+ log("tool_call");
+ // Only normalize lossless, bounded JSON representations; no guessing field names,
+ // defaulting mandatory fields, stripping unknown fields or changing signed terms.
+ if(!plain(args))return reject("arguments_not_object");
+ if(bytes(JSON.stringify(args))>4096)return reject("arguments_too_large");
+ if(direct){
+   if(Object.keys(args).some(k=>!["records","requiredFields"].includes(k)))return reject("unexpected_argument_fields");
+   let {records,requiredFields}=args;
+   let normalized=false;
+   if(typeof records==="string"){
+     try{records=JSON.parse(records);normalized=true;}catch{return reject("records_json_invalid");}
+   }
+   if(plain(records)){records=[records];normalized=true;}
+   if(typeof requiredFields==="string"){
+     try{requiredFields=JSON.parse(requiredFields);normalized=true;}catch{return reject("required_fields_json_invalid");}
+   }
+   if(!Array.isArray(records)||!records.length||records.length>10||records.some(r=>!plain(r)))
+     return reject("records_invalid","invalid_tool_arguments",{hint:"Provide 1–10 JSON objects in records."});
+   if(!Array.isArray(requiredFields)||!requiredFields.length||requiredFields.length>20||
+      requiredFields.some(f=>typeof f!=="string"||!f.trim()||f.length>80)||new Set(requiredFields).size!==requiredFields.length)
+     return reject("required_fields_invalid","invalid_tool_arguments",{hint:"Provide 1–20 unique nonblank field names in requiredFields."});
+   if(normalized){args={records,requiredFields};log("arguments_normalized");}
+   if(!validateJson(args))return reject("validation_schema_invalid");
+ }else if(Object.keys(args).length!==3||
+   typeof args.transaction!=="string"||!hash.test(args.transaction)||
+   typeof args.recipient!=="string"||!/^0x[0-9a-f]{40}$/i.test(args.recipient)||
+   typeof args.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(args.amount))
+   return reject("transfer_arguments_invalid");
+ if(bytes(JSON.stringify(args))>4096)return reject("arguments_too_large");
+ if(!plain(meta))return reject("metadata_invalid","unsupported_or_mixed_payment_transport");
+ if(req.headers.has("PAYMENT-SIGNATURE")||req.headers.has("X-PAYMENT")||req.headers.has("Idempotency-Key"))
+   return reject("mixed_transport","unsupported_or_mixed_payment_transport");
  const resource="mcp://tool/"+name;
- const proofPresent=Object.hasOwn(meta,"x402/payment");
  const proof=meta["x402/payment"];
  const headers=new Headers({"Content-Type":"application/json"});
  if(proofPresent){
-   if(!plain(proof)||proof.x402Version!==2||proof.resource?.url!==resource||!plain(proof.accepted)||!plain(proof.payload))return failure("invalid_payment_payload");
+   if(!plain(proof)||proof.x402Version!==2||!plain(proof.accepted)||!plain(proof.payload))
+     return reject("payment_payload_invalid","invalid_payment_payload");
+   // x402 v2 core spec: resource is optional. When supplied it must match.
+   // Do not change the proof forwarded to the independently verifying journal.
+   if(proof.resource!=null&&(!plain(proof.resource)||proof.resource.url!==resource))
+     return reject("payment_resource_mismatch","invalid_payment_payload");
    const encoded=encode(proof);
-   if(encoded.length>8192)return failure("payment_payload_too_large");
+   if(encoded.length>8192)return reject("payment_payload_too_large","payment_payload_too_large");
    headers.set("PAYMENT-SIGNATURE",encoded);
+   log("proof_forwarded");
  }
- log("tool_call",{proof_present:proofPresent});
  // Shared journal, same operation route and unchanged proof. Never forward cookies,
  // ambient authorization, arbitrary idempotency keys, or caller-selected destination.
  const path=direct?"/validate-json":"/verify-transfer";
  let response;
  try{response=await verifyTransfer(new Request(new URL(path,req.url),{method:"POST",headers,body:JSON.stringify(args)}),env);}
- catch{log("indeterminate");return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
+ catch{log("indeterminate",{reason:"journal_unavailable"});return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
  if(response.status===402){
-   let terms;try{terms=await response.json();}catch{return failure("payment_terms_unavailable");}
-   if(terms.x402Version!==2||!Array.isArray(terms.accepts)||terms.accepts.length!==1)return failure("invalid_payment_terms");
+   let terms;try{terms=await response.json();}catch{return reject("payment_terms_unavailable","payment_terms_unavailable");}
+   if(!plain(terms)||terms.x402Version!==2||!Array.isArray(terms.accepts)||terms.accepts.length!==1||!plain(terms.resource)||typeof terms.resource.description!=="string")return reject("payment_terms_invalid","invalid_payment_terms");
    // HTTP Bazaar extension is not valid MCP discovery metadata.
    const challenge={x402Version:2,error:proofPresent?"Payment not accepted":"Payment required",resource:{url:resource,description:terms.resource.description,mimeType:"application/json"},accepts:terms.accepts};
-   log("payment_required",{proof_present:proofPresent});
+   log(proofPresent?"payment_not_accepted":"payment_required");
    return textResult(challenge,true);
  }
  if(response.status!==200){
@@ -54,9 +92,11 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
  }
  let receipt,data;
  try{receipt=JSON.parse(atob(response.headers.get("PAYMENT-RESPONSE")??""));data=await response.json();}
- catch{return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
- if(!proofPresent||receipt.success!==true||!hash.test(receipt.transaction??"")||receipt.network!==proof.accepted.network||!plain(data))
+ catch{log("indeterminate",{reason:"receipt_unreadable"});return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
+ if(!proofPresent||!plain(receipt)||receipt.success!==true||!hash.test(receipt.transaction??"")||receipt.network!==proof.accepted.network||!plain(data)){
+   log("indeterminate",{reason:"receipt_invalid"});
    return failure("payment_status_indeterminate",{retry_with_new_payment:false});
+ }
  log("paid_result",{recovered:data.recovered===true});
  return {...textResult(data),_meta:{"x402/payment-response":receipt}};
 }

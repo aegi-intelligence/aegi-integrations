@@ -137,5 +137,11 @@ jobs:
             }
           }
           console.log('Native MCP tools and testnet x402 challenges PASS');
+          const normalized=await rpc('tools/call',{name:'validate_json_paid',arguments:{records:'[{"id":"offline"}]',requiredFields:'["id"]'}});
+          assert.equal(normalized.structuredContent.x402Version,2);
+          const invalid=await rpc('tools/call',{name:'validate_json_paid',arguments:{records:[],requiredFields:['id']}});
+          assert.equal(invalid.structuredContent.reason,'records_invalid');
+          assert.equal(invalid.structuredContent.accepts,undefined);
+          console.log('MCP normalization and rejection smoke PASS');
 
           JS
