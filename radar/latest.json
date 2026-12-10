@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-09T19:19:58.178935+00:00",
+  "timestamp": "2026-12-10T08:13:06.016487+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 27,
+  "unique_signals": 23,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 23,
-      "last_7d": 22,
+      "sample_count_30d": 18,
+      "last_7d": 17,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 3,
+      "engagement_sum": 4,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,48 +34,33 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/pointfex-hq/Agentic-IELTS/issues/51",
-        "https://github.com/pointfex-hq/Agentic-IELTS/issues/31",
-        "https://github.com/range-et/slate/issues/83",
-        "https://github.com/dvystrcil/model-testing/issues/219",
-        "https://github.com/mateopinto56-go/agent-ops-toolkit/issues/53"
+        "https://github.com/VaerLebox/CC-Setup/issues/83",
+        "https://github.com/kkbo99/skill/issues/53",
+        "https://github.com/stranske/Workflows/issues/5869",
+        "https://github.com/ShahzodAbdashev/chipr/issues/33",
+        "https://github.com/kasseika/idobata/issues/268"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 4,
+      "last_7d": 4,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
-      "purchase_language_count": 0,
+      "engagement_sum": 2,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/BrainerVirus/mangaverse/issues/500",
-        "https://github.com/eliftugbatezcan/ResolveGitHubIssues/issues/6",
-        "https://github.com/Akshat4112/syntactic-error-in-neural-networks/issues/34"
+        "https://github.com/BULLS192/Omnidite-OS/issues/5",
+        "https://github.com/stranske/Workflows/issues/5869",
+        "https://github.com/big-main/chalkpicks-pro/issues/85",
+        "https://github.com/ebenezerandualem4-byte/student-appeal-grievance-management-system/issues/5"
       ]
     },
     "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/Viktor-Jensen-Torp/gh-aw-spike-target/issues/367"
-      ]
-    },
-    "service_discovery": {
       "sample_count_30d": 0,
       "last_7d": 0,
       "previous_7d": 0,
@@ -86,6 +71,23 @@
       "competitor_saturation": null,
       "sources": [],
       "evidence": []
+    },
+    "service_discovery": {
+      "sample_count_30d": 2,
+      "last_7d": 2,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 1,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/9GotStory/react-cf-d1-starter-template/issues/12",
+        "https://github.com/mindroom-ai/mindroom/issues/5017"
+      ]
     }
   },
   "external_messages_sent": 0,
