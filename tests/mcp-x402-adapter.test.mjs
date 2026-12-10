@@ -55,3 +55,44 @@ test("paid tools disclose actual testnet and mainnet prices",()=>{
  const defs=paidToolDefinitions({input_schema:{}},{input_schema:{}},false);assert.equal(defs.length,2);assert.match(defs[0].description,/0\.001 test USDC/);
  assert.match(paidToolDefinitions({input_schema:{}},{input_schema:{}},true)[0].description,/0\.01 USDC on Base Mainnet/);
 });
+
+test("single record object and JSON string arrays normalize without dropping data",async()=>{
+ for(const a of [{records:{id:"synthetic"},requiredFields:["id"]},{records:'[{"id":"synthetic"}]',requiredFields:'["id"]'}]){
+ const r=await call({args:a});assert.equal(r.structuredContent.x402Version,2);
+ }
+});
+test("reject malformed fields, extra arguments, invalid metadata and oversize payload before journal",async()=>{
+ const cases=[
+ [{records:"not JSON",requiredFields:["id"]},{},"records_json_invalid"],
+ [{records:[{id:"synthetic"}],requiredFields:["id","id"]},{},"required_fields_invalid"],
+ [{...args,strictMode:false},{},"unexpected_argument_fields"],
+ [args,null,"metadata_invalid"],
+ [{records:[{id:"x".repeat(4096)}],requiredFields:["id"]},{},"arguments_too_large"],
+ [args,{"x402/payment":{...proof,payload:{padding:"x".repeat(8192)}}},"payment_payload_too_large"]
+ ];
+ for(const [a,meta,reason] of cases){
+ const r=await call({args:a,meta,verifyTransfer:()=>assert.fail("must not execute")});
+ assert.equal(r.isError,true);assert.equal(r.structuredContent.reason,reason);
+ }
+});
+test("optional resource omission or null is forwarded unchanged to journal",async()=>{
+ for(const p of [{x402Version:2,accepted:proof.accepted,payload:proof.payload},{...proof,resource:null}]){
+ const r=await call({meta:{"x402/payment":p},verifyTransfer:async req=>{
+ assert.deepEqual(JSON.parse(atob(req.headers.get("PAYMENT-SIGNATURE"))),p);
+ return Response.json(terms,{status:402});
+ }});
+ assert.equal(r.structuredContent.error,"Payment not accepted");
+ }
+});
+test("preflight rejection logs entry and fixed reason without raw arguments",async()=>{
+ const output=[];const previous=console.log;
+ try{
+ console.log=(s)=>output.push(JSON.parse(s));
+ const r=await call({args:{records:[{private:"do-not-log"}],requiredFields:[]},verifyTransfer:()=>assert.fail("must not execute")});
+ assert.equal(r.structuredContent.reason,"required_fields_invalid");
+ }finally{console.log=previous;}
+ assert.deepEqual(output.map(x=>x.stage),["tool_call","rejected"]);
+ assert.equal(output[1].reason,"required_fields_invalid");
+ assert.equal(output[0].proof_present,false);
+ assert.ok(!JSON.stringify(output).includes("do-not-log"));
+});
