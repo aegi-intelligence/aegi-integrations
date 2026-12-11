@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {AEGI,USDC,TRANSFER,AUTH,REFERENCE,receiptTransfers,reconcile,inspectTransaction,scanTransfers,makeRpc} from "../payments-lab/financial-reconciliation.mjs";
-const payer="0x171d8021b98c53dcbB3c9c30cbbeb1b01850fca".toLowerCase();
+const payer="0x171d8021b98c53DCbB3c9C30CBbBeb1b01850fCA".toLowerCase();
 const nonce="0x68a531281624b951c071b25d66c83532252f2606e437b362dc15cccd00193851";
 const topic=a=>"0x"+a.slice(2).padStart(64,"0");
 const number="0x"+(67647783).toString(16);
