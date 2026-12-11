@@ -44,7 +44,7 @@ export function receiptTransfers(receipt, recipient=AEGI) {
     const authorization=receipt.logs.filter(a=>isLog(a,AUTH) && sameTx(a,receipt) &&
       eq(a.topics[1],addrTopic(payer)) && hash(a.topics[2]) && a.data==="0x" && qty(a.logIndex)+1n===index);
     const nonce=authorization.length===1 ? authorization[0].topics[2].toLowerCase() : null;
-    result.push({key,transaction_hash:receipt.transactionHash.toLowerCase(),block_number:qty(receipt.blockNumber).toString(),
+    result.push({key,transaction_hash:receipt.transactionHash.toLowerCase(),block_number:qty(receipt.blockNumber).toString(),block_hash:receipt.blockHash.toLowerCase(),
       log_index:index.toString(),payer,recipient:recipient.toLowerCase(),nonce,amount_base_units:units.toString(),
       amount_usdc:formatUsdc(units),classification:nonce && units===PRICE ? "x402_price_candidate" : "unattributed_transfer"});
   }
@@ -103,7 +103,7 @@ export async function scanTransfers(rpc,{fromBlock,toBlock,recipient=AEGI}={}) {
       const tx=l.transactionHash.toLowerCase();
       if(!receipts.has(tx)) receipts.set(tx,receiptTransfers(await checkedReceipt(rpc,tx,finalized),recipient));
       const key="8453:"+tx+":"+qty(l.logIndex).toString();
-      const row=receipts.get(tx).find(r=>r.key===key && r.block_number===qty(l.blockNumber).toString() &&
+      const row=receipts.get(tx).find(r=>r.key===key && r.block_number===qty(l.blockNumber).toString() && eq(r.block_hash,l.blockHash) &&
         r.amount_base_units===BigInt(l.data).toString() && eq(r.payer,fromTopic(l.topics[1])));
       if(!row) throw Error("scan / receipt mismatch");
       rows.set(key,row);
@@ -121,10 +121,12 @@ export function reconcile(transfers,journal=[]) {
     rows.set(t.key,t);
   }
   const authKey=x=>x.nonce && address(x.payer) && hash(x.nonce) ? x.payer.toLowerCase()+":"+x.nonce.toLowerCase() : null;
-  const counts=new Map();
+  const counts=new Map(), journalIds=new Set();
   for(const j of journal) {
     if(!j || typeof j.id!=="string" || !authKey(j) || !address(j.recipient) || !/^[1-9][0-9]*$/.test(j.amount_base_units??"") ||
       (j.transaction_hash!=null && !hash(j.transaction_hash))) throw Error("invalid journal export");
+    if(journalIds.has(j.id)) throw Error("duplicate journal id");
+    journalIds.add(j.id);
     const k=authKey(j); counts.set(k,(counts.get(k)??0)+1);
   }
   const transferCounts=new Map();
