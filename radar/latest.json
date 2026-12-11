@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-11T08:04:11.954052+00:00",
+  "timestamp": "2026-12-11T19:41:16.543532+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 30,
+  "unique_signals": 36,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 22,
-      "last_7d": 21,
+      "sample_count_30d": 26,
+      "last_7d": 25,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 7,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/autonomous-ai/openharness/issues/5169",
-        "https://github.com/MaikHo/AI-KnowledgeBase/issues/90",
-        "https://github.com/EdwardArchive/starrocks/issues/8",
-        "https://github.com/mnaimfaizy/factory-scratch/issues/6",
-        "https://github.com/ai-dynamo/dynamo/issues/20647"
+        "https://github.com/amdmsz/byesu-mcp/issues/3",
+        "https://github.com/Norn-cloud/norn-oss/issues/414",
+        "https://github.com/pydantic/pydantic-ai/issues/17399",
+        "https://github.com/mengsig/aether/issues/552",
+        "https://github.com/sqltechhead/sqltechhead.github.io/issues/74"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 5,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,27 +54,32 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Thor2709/etf_ai_cockpit/issues/1258",
-        "https://github.com/horndogcop/HordeSlop-Studio/issues/340",
-        "https://github.com/eProsima/Fast-CDR/issues/382",
-        "https://github.com/Irvantri-Standards/standards-pageworks/issues/200"
+        "https://github.com/PedroDnT/SILO-BZ/issues/1409",
+        "https://github.com/abedkilany/Ventio/issues/48",
+        "https://github.com/PedroDnT/SILO-BZ/issues/1411",
+        "https://github.com/AndrewDobbinsQA/playwright-automation/issues/36",
+        "https://github.com/affan80/Trinetra/issues/23"
       ]
     },
     "workflow_reliability": {
-      "sample_count_30d": 0,
-      "last_7d": 0,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 3,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [],
-      "evidence": []
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/leenusdarnal/ForgeKit/issues/2"
+      ]
     },
     "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -85,10 +90,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/PerfectThymeTech/copilot-north-star/issues/33",
-        "https://github.com/labdex-app/labdex/issues/133",
-        "https://github.com/reykimedev/termoso/issues/519",
-        "https://github.com/heaje/muteinous/issues/156"
+        "https://github.com/ILayZ/QBT/issues/351",
+        "https://github.com/Harris-Miller/hoa/issues/665"
       ]
     }
   },
