@@ -1,3 +1,4 @@
+import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
 import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson } from "./x402-worker.mjs";
@@ -196,6 +197,8 @@ async function handle(req,env={}){
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path==="/.well-known/agent-card.json"||path==="/.well-known/agent.json")return agentCard(req,env,path.endsWith("/agent.json"));
+ if(path==="/a2a"||path==="/a2a/v0.3")return a2a(req,env,{verifyTransfer,validateJson},path==="/a2a/v0.3");
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
  if(path==="/private")return privateDashboard(req,env);
