@@ -1,3 +1,4 @@
+import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab/merchant-discovery.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
 import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson } from "./x402-worker.mjs";
@@ -168,7 +169,9 @@ async function handle(req,env={}){
  if(path==="/mcp")return mcp(req,env);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
- if(req.method==="GET"&&path==="/openapi.json")return reply(openapi);
+ if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
+ if(path==="/.well-known/x402")return merchantManifest(req,env);
+ if(req.method==="GET"&&path==="/llms.txt")return merchantGuide(env);
  if(req.method==="GET"&&path==="/catalog")return reply({services:describeServices()});
  if(path==="/register")return reply({error:"registration not enabled"},403);
  if(req.method!=="POST"||!["/discover","/match"].includes(path))return reply({error:"unknown route"},404);
@@ -200,7 +203,7 @@ export default {async fetch(req,env){
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
  if(path==="/private")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
- const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
+ const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
  method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return response;
