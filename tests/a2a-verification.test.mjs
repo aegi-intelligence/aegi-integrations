@@ -51,3 +51,12 @@ test("uncertain settlement never produces successful message or retries",async()
  let calls=0;const r=await a2a(request({data:{operation:"validate-json",input}},{headers:{"PAYMENT-SIGNATURE":"synthetic"}}),env,{validateJson,verifyTransfer:async()=>{calls++;return Response.json({status:"settlement_pending_review"},{status:409});}});
  assert.equal(calls,1);assert.equal(r.status,409);assert.ok((await r.json()).error);assert.equal(r.headers.has("PAYMENT-RESPONSE"),false);
 });
+
+test("registry payment metadata declares only supported inbound Base USDC rails",async()=>{
+ for(const legacy of [false,true]){
+  const card=await agentCard(new Request(origin+"/.well-known/agent-card.json"),env,legacy).json();
+  const ext=card.capabilities.extensions.find(x=>x.uri==="https://a2a-registry.org/extensions/registry/v1");
+  assert.equal(ext.required,false);assert.equal(ext.params.payment.direction,"inbound");assert.equal(ext.params.payment.model,"freemium");assert.deepEqual(ext.params.payment.protocols,["x402"]);assert.deepEqual(ext.params.payment.rails,[{network:"base",token:"USDC",type:"stablecoin",protocol:"x402"}]);
+  const disabled=await agentCard(new Request(origin+"/.well-known/agent-card.json"),{},legacy).json();assert.equal(disabled.capabilities.extensions,undefined);
+ }
+});
