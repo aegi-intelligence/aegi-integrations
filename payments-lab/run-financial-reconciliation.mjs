@@ -7,7 +7,7 @@ try {
  if(args[0]==="reference" && args.length<=2) {
   rows=await inspectTransaction(rpc,REFERENCE);journalPath=args[1];
   if(rows.length!==1 || rows[0].amount_base_units!=="10000" || rows[0].log_index!=="58" ||
-     rows[0].payer!=="0x171d8021b98c53dcbB3c9c30cbbeb1b01850fca".toLowerCase() ||
+     rows[0].payer!=="0x171d8021b98c53DCbB3c9C30CBbBeb1b01850fCA".toLowerCase() ||
      rows[0].nonce!=="0x68a531281624b951c071b25d66c83532252f2606e437b362dc15cccd00193851")
    throw Error("reference evidence mismatch");
  } else if(args[0]==="scan" && [3,4].includes(args.length) && args.slice(1,3).every(v=>/^\d+$/.test(v))){
