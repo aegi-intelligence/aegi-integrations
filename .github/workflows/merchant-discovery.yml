@@ -49,6 +49,21 @@ jobs:
             assert.equal(challenge.accepts[0].payTo,env.AEGI_PROD_RECIPIENT);
             assert.equal(challenge.resource.url,origin+path);
           }
+          assert.deepEqual(doc.paths['/health'].get.security,[]);
+          assert.deepEqual(doc.paths['/discover'].post.security,[]);
+          assert.ok(doc.info.contact.url);
+          const discover=async(body,config=env)=>await (await worker.fetch(new Request(origin+'/discover',{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'AEGI-controlled-merchant/1.0'},body:JSON.stringify(body)}),config)).json();
+          const query={query:'JSON validation',protocols:['x402'],records:2,max_cost_usd:0.01};
+          const candidate=(await discover(query)).candidates.find(x=>x.id==='aegi-intelligence/direct-json-integrity');
+          assert.ok(candidate);
+          assert.equal(candidate.endpoint,origin+'/validate-json');
+          assert.equal(candidate.estimated_minimum_usd,0.01);
+          assert.equal(candidate.execution_authorized,false);
+          for(const [body,config] of [[{...query,max_cost_usd:0.009},env],[{...query,records:11},env],[query,{}],[{...query,protocols:['mcp']},env]]){
+            assert.ok(!(await discover(body,config)).candidates.some(x=>x.id==='aegi-intelligence/direct-json-integrity'));
+          }
+          const catalog=await (await worker.fetch(new Request(origin+'/catalog'),env)).json();
+          assert.ok(catalog.services.some(x=>x.id==='aegi-intelligence/direct-json-integrity'));
           const manifest=await worker.fetch(new Request(origin+'/.well-known/x402'),env);
           assert.equal(manifest.status,200);
           const guide=await worker.fetch(new Request(origin+'/llms.txt'),env);
