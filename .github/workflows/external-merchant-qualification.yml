@@ -18,8 +18,15 @@ jobs:
           node-version: '22'
       - name: Official AgentCash discovery
         run: npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivecyril.workers.dev
-      - name: Official AgentCash check (unsigned only)
-        run: npx -y @agentcash/discovery@latest check https://aegi-integrations.malglaivecyril.workers.dev
+      - name: Official AgentCash checks (unsigned only)
+        run: |
+          set +e
+          npx -y @agentcash/discovery@latest check https://aegi-integrations.malglaivecyril.workers.dev/validate-json
+          a=$?
+          npx -y @agentcash/discovery@latest check https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer
+          b=$?
+          echo "Endpoint check exit codes: validate-json=$a verify-transfer=$b"
+          test "$a" = 0 && test "$b" = 0
   agenstry:
     runs-on: ubuntu-latest
     timeout-minutes: 3
