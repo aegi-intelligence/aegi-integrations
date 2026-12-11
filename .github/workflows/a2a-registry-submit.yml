@@ -1,0 +1,30 @@
+name: Register AEGI public Agent Card (one-time)
+on:
+  push:
+    branches:
+      - test/external-merchant-qualification
+    paths:
+      - .github/workflows/a2a-registry-submit.yml
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Submit public card to free unclaimed listing
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request
+          url='https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json'
+          req=urllib.request.Request('https://api.a2a-registry.org/public/ingest/submit',data=json.dumps({'url':url}).encode(),headers={'Content-Type':'application/json','User-Agent':'AEGI-controlled-registry/1.0'})
+          # Single documented public submission; no credential, payment, retry or ownership claim.
+          with urllib.request.urlopen(req,timeout=45) as r:
+              d=json.load(r)
+              assert d.get('success') is True, 'Registry did not confirm submission'
+              print('Registry success:', d['success'])
+              for obj in [d,d.get('data',{}),d.get('agent',{})]:
+                  if not isinstance(obj,dict):continue
+                  for k in ['message','id','package_name','packageName','display_name','displayName','manifest_url','manifestUrl','status','visibility']:
+                      if k in obj and isinstance(obj[k],(str,bool,int)):print(k,str(obj[k])[:300])
+          PY
