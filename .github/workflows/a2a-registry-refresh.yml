@@ -1,0 +1,53 @@
+name: Verify deployment and refresh AEGI A2A listing
+on:
+  push:
+    branches:
+      - test/external-merchant-qualification
+    paths:
+      - .github/workflows/a2a-registry-refresh.yml
+permissions:
+  contents: read
+jobs:
+  verify-and-refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify actual production and refresh existing listing once
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request,urllib.error,time
+          origin='https://aegi-integrations.malglaivecyril.workers.dev'
+          agent='dev.workers.aegi_intelligence'
+          registry='https://api.a2a-registry.org'
+          headers={'User-Agent':'AEGI-controlled-registry/1.0','Cache-Control':'no-cache','Accept':'application/json'}
+          def get(url):
+              with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=12) as r:
+                  return json.load(r)
+          for i in range(5):
+              try:
+                  card=get(origin+'/.well-known/agent-card.json')
+                  legacy=get(origin+'/.well-known/agent.json')
+                  for x in [card,legacy]:
+                      ext=next(e for e in x['capabilities']['extensions'] if e['uri']=='https://a2a-registry.org/extensions/registry/v1')
+                      assert ext['params']['payment']['protocols']==['x402']
+                      assert ext['params']['payment']['rails'][0]['network']=='base'
+                  catalog=get(origin+'/catalog')
+                  assert any(s['id']=='aegi-intelligence/direct-json-integrity' and s['protocol']=='x402' for s in catalog['services'])
+                  print('LIVE: two cards, payment metadata, and direct x402 discovery verified')
+                  break
+              except (AssertionError, KeyError, StopIteration, urllib.error.URLError, ValueError) as e:
+                  print('Production not confirmed:',type(e).__name__,str(e)[:160])
+                  if i==4:raise
+                  time.sleep(5)
+          before=get(registry+'/public/agents/'+agent)['agent']
+          assert before.get('is_claimed') is False and before['manifestUrl']==origin+'/.well-known/agent-card.json'
+          req=urllib.request.Request(registry+'/public/ingest/rescan',data=json.dumps({'package_name':agent}).encode(),headers={**headers,'Content-Type':'application/json'})
+          with urllib.request.urlopen(req,timeout=30) as r:
+              result=json.load(r)
+              print('Registry refresh response:',{k:result.get(k) for k in ['success','changed','message','status']})
+              assert result.get('success') is True
+          after=get(registry+'/public/agents/'+agent)['agent']
+          payment=[x for x in after['agentCard']['capabilities'].get('extensions',[]) if x.get('uri')=='https://a2a-registry.org/extensions/registry/v1']
+          assert payment and payment[0]['params']['payment']['protocols']==['x402']
+          print('PUBLIC registry snapshot now declares x402 Base USDC; package:',after['packageName'])
+          PY
