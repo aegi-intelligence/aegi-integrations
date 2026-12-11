@@ -168,6 +168,12 @@ function paymentChallenge(payment) {
   return reply(402, details, { "PAYMENT-REQUIRED": encode(details) });
 }
 
+// Never persist the facilitator message: it may contain a full signed authorization.
+export function safeFacilitatorReason(reason) {
+  const allowed = new Set(["invalid_exact_evm_insufficient_balance", "insufficient_funds", "invalid_signature", "invalid_payload", "invalid_x402_version", "invalid_exact_evm_signature", "invalid_exact_evm_nonce", "invalid_exact_evm_valid_before", "invalid_exact_evm_valid_after"]);
+  return allowed.has(reason) ? reason : "unknown_or_unclassified";
+}
+
 async function post(url, body) {
   const response = await fetch(url, {
     method: "POST",
@@ -264,10 +270,10 @@ function paymentPreflight(request) {
     "Cache-Control": "no-store"
   }});
 }
-export async function verifyTransfer(request, env) {
+export async function verifyTransfer(request, env, internalAttemptId) {
   if (request.method === "OPTIONS") return paymentPreflight(request);
   const headers = new Headers(request.headers);
-  headers.set("x-aegi-attempt-id", crypto.randomUUID());
+  headers.set("x-aegi-attempt-id", internalAttemptId ?? crypto.randomUUID());
   const tracked = new Request(request, { headers });
   const signed = Boolean(tracked.headers.get("PAYMENT-SIGNATURE"));
   // Header presence is a diagnostic only, never proof or authorization.
@@ -424,7 +430,10 @@ export class AegiPaymentJournal extends DurableObject {
     let verified;
     try { verified = await post(facilitator + "/verify", payment); }
     catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
-    if (verified.isValid !== true) { audit(request, "payment_verification_failed", { reason: "facilitator_rejected" }); return challenge(); }
+    if (verified.isValid !== true) {
+      audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
+      return challenge();
+    }
     audit(request, "payment_verified", { network });
     let result;
     try { result = direct ? directResult : await verdict(input); }
