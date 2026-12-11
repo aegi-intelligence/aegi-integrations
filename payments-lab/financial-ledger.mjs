@@ -31,6 +31,7 @@ export function advanceLedger(previous,start,end,rows,journal){
  // Journal entries outside scanned history may be pending or merely outside coverage.
  const state={version:1,network:"eip155:8453",recipient:AEGI,first_block:previous?.first_block??s.toString(),
    next_block:(e+1n).toString(),transfers:result.transfers.map(({journal_id,reconciliation,...t})=>t),
+   reconciliation_by_key:Object.fromEntries(result.transfers.map(t=>[t.key,t.reconciliation])),
    summary:{transfer_count:result.transfer_count,gross_received_usdc:result.gross_received_usdc,
    journal_matched_usdc:result.journal_matched_usdc,unmatched_received_usdc:result.unmatched_received_usdc,
    journal_without_match_count:result.journal_without_match.length},updated_at:new Date().toISOString()};
@@ -61,7 +62,7 @@ export async function runLedger({file,initialBlock,rpc,token,fetcher=fetch}){
   if(start===last+1n){
    if(!previous)throw Error("initial block is not finalized");
    const result=reconcile(previous.transfers,journal);
-   state={...previous,summary:{transfer_count:result.transfer_count,gross_received_usdc:result.gross_received_usdc,
+   state={...previous,reconciliation_by_key:Object.fromEntries(result.transfers.map(t=>[t.key,t.reconciliation])),summary:{transfer_count:result.transfer_count,gross_received_usdc:result.gross_received_usdc,
      journal_matched_usdc:result.journal_matched_usdc,unmatched_received_usdc:result.unmatched_received_usdc,
      journal_without_match_count:result.journal_without_match.length},updated_at:new Date().toISOString()};
   }else{
