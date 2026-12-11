@@ -31,7 +31,7 @@ openapi.paths["/verify-transfer"]={post:{
 }};
 const mcpTools=[{name:"get_transfer_verification",description:"Get AEGI x402 instructions to verify a finalized USDC transfer or refund on Optimism using its transaction hash, recipient and exact amount. Discovery is free; actual verification requires separate payment authorization on Base.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"get_direct_validation",description:"Get AEGI direct paid JSON validation: POST 1–10 records and requiredFields to /validate-json using x402 on Base USDC, fixed 0.01 USDC per batch. No Apify account or token required. Returns instructions only; payment requires explicit authorization and an x402-capable HTTP client.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}},{
  name:"prepare_json_validation",
- description:"Prepare JSON validation: direct x402 for small batches or Apify for other needs.  Send records as a non-empty array of JSON objects and requiredFields as a non-empty array of field names. Example arguments: {\"records\":[{\"id\":\"example-1\"}],\"requiredFields\":[\"id\"]}. Returns an Apify MCP call, direct API request and estimated cost for approval. Does not validate records, send them to Apify, or incur charges.",
+ description:"Prepare JSON validation: native paid MCP when available, direct HTTP x402 for small batches, or Apify for other needs.  Send records as a non-empty array of JSON objects and requiredFields as a non-empty array of field names. Example arguments: {\"records\":[{\"id\":\"example-1\"}],\"requiredFields\":[\"id\"]}. Returns eligible native MCP and direct API calls plus an Apify alternative and estimated cost for approval. Does not validate records, send them to Apify, or incur charges.",
  inputSchema:{type:"object",required:["records","requiredFields"],additionalProperties:false,properties:{records:{type:"array",description:"JSON objects to validate. Prefer an array; a single object or JSON-encoded object/array is also normalized.",minItems:1,items:{type:"object"},examples:[[{id:"example-1"}]]},requiredFields:{type:"array",description:"Names of fields that must be present in each record.",minItems:1,items:{type:"string",minLength:1},examples:[["id"]]}}},
  annotations:{readOnlyHint:true,openWorldHint:false}
 },{name:"get_paid_execution",description:"Get direct authenticated Apify execution instructions for AEGI data validation. This tool is free and does not execute or charge. Use the returned endpoint with your own Apify account and explicit budget authorization.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"discover_services",description:"Find candidate services for a functional need in the AEGI curated catalog. Currently one provider; no execution or payments.",inputSchema:{type:"object",required:["query"],properties:{query:{type:"string",maxLength:1024},records:{type:"integer",minimum:1},max_cost_usd:{type:"number",minimum:0},protocols:{type:"array",items:{type:"string"}}}},annotations:{readOnlyHint:true,openWorldHint:false}},{name:"list_services",description:"List curated service capabilities, endpoints and estimated prices.",inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:true,openWorldHint:false}}];
@@ -102,9 +102,14 @@ async function mcp(req,env){
   url.searchParams.set("memory","2048");
   url.searchParams.set(paidExecution.budget_parameter,String(budget));
   const input={records,requiredFields,strictMode:false};
+  const directArgs={records,requiredFields};
+  const directEligible=Boolean(validateJson(directArgs))&&new TextEncoder().encode(JSON.stringify(directArgs)).length<=4096;
+  const nativeEligible=directEligible&&nativePaid&&env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1";
+  const nativePlan=nativeEligible?{server_url:new URL("/mcp",req.url).toString(),tool:"validate_json_paid",arguments:directArgs,protocol:"x402",x402Version:2,price_usdc:"0.01",network:"eip155:8453",execution_authorized:false,payment_transport:"MCP tool result challenge; after authorization retry with params._meta[\"x402/payment\"]",receipt:"result._meta[\"x402/payment-response\"]"}:null;
   const plan={
    status:"awaiting_approval",execution_authorized:false,provider:paidExecution.provider,actor_id:paidExecution.actor_id,
-   direct_x402:records.length<=10?{...directValidation,request:{method:"POST",url:directValidation.url,json:{records,requiredFields}},note:"Direct option supports missing fields and duplicate IDs only; max 4096 bytes, 20 fields. Explicit payment approval required."}:null,
+   native_mcp_x402:nativePlan,
+   direct_x402:directEligible?{...directValidation,request:{method:"POST",url:directValidation.url,json:directArgs},note:"Direct option supports missing fields and duplicate IDs only; max 4096 bytes, 20 fields. Explicit payment approval required."}:null,
    estimated_cost_usd:estimate,estimate_basis:"Two startup events at 2048 MB plus one assumed verification event per record; actual charges may differ.",
    proposed_max_total_charge_usd:budget,
    apify_mcp:{
@@ -116,7 +121,7 @@ async function mcp(req,env){
    },
    request:{method:paidExecution.method,url:url.toString(),json:input},
    authentication:paidExecution.authentication,
-   next_step:"For an eligible small batch (1–10 records, up to 20 required fields, max 4096 bytes) and an x402-capable HTTP client, prefer direct_x402 after explicit payment authorization. Otherwise obtain approval for Apify and use the prepared call-actor or direct API request with the customer’s Apify credentials."
+   next_step:nativePlan?"If your MCP client supports native x402, call native_mcp_x402.tool with its arguments after obtaining explicit payment authorization; use the challenge and receipt metadata. Otherwise use direct_x402 with an x402-capable HTTP client. If neither payment transport is supported, obtain approval for Apify. Never pay twice for the same operation.":directEligible?"Use direct_x402 with an x402-capable HTTP client after explicit payment authorization, or obtain approval for Apify.":"Obtain approval for Apify and use the prepared call-actor or direct API request with the customer’s Apify credentials."
   };
   return result({content:[{type:"text",text:JSON.stringify(plan)}]});
  }

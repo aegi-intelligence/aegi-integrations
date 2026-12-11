@@ -18,7 +18,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
  if(!paidToolNames.includes(name))return failure("unknown_paid_tool");
  const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(req.headers.get("User-Agent")??"")?"self_declared_control":"unattributed";
  const proofPresent=plain(meta)&&Object.hasOwn(meta,"x402/payment");
- const log=(stage,detail={})=>console.log(JSON.stringify({event:"mcp_x402_stage",stage,tool:name,source,proof_present:proofPresent,...detail}));
+ const callId=crypto.randomUUID();
+ const log=(stage,detail={})=>console.log(JSON.stringify({event:"mcp_x402_stage",stage,tool:name,source,attempt_id:callId,proof_present:proofPresent,...detail}));
  const reject=(reason,error="invalid_tool_arguments",extra={})=>{
    log("rejected",{reason});
    return failure(error,{reason,...extra});
@@ -58,6 +59,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
  const resource="mcp://tool/"+name;
  const proof=meta["x402/payment"];
  const headers=new Headers({"Content-Type":"application/json"});
+ // Propagate only the known self-declared diagnostic marker, not arbitrary client metadata.
+ if(source==="self_declared_control")headers.set("User-Agent",req.headers.get("User-Agent"));
  if(proofPresent){
    if(!plain(proof)||proof.x402Version!==2||!plain(proof.accepted)||!plain(proof.payload))
      return reject("payment_payload_invalid","invalid_payment_payload");
@@ -74,7 +77,7 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
  // ambient authorization, arbitrary idempotency keys, or caller-selected destination.
  const path=direct?"/validate-json":"/verify-transfer";
  let response;
- try{response=await verifyTransfer(new Request(new URL(path,req.url),{method:"POST",headers,body:JSON.stringify(args)}),env);}
+ try{response=await verifyTransfer(new Request(new URL(path,req.url),{method:"POST",headers,body:JSON.stringify(args)}),env,callId);}
  catch{log("indeterminate",{reason:"journal_unavailable"});return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
  if(response.status===402){
    let terms;try{terms=await response.json();}catch{return reject("payment_terms_unavailable","payment_terms_unavailable");}

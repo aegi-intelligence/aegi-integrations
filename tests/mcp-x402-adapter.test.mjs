@@ -96,3 +96,23 @@ test("preflight rejection logs entry and fixed reason without raw arguments",asy
  assert.equal(output[0].proof_present,false);
  assert.ok(!JSON.stringify(output).includes("do-not-log"));
 });
+
+
+test("MCP logs and internal HTTP journal share an attempt ID; only control marker forwarded",async()=>{
+ const logs=[];const previous=console.log;let internalId;
+ try{
+  console.log=s=>logs.push(JSON.parse(s));
+  const req=new Request("https://example.test/mcp",{method:"POST",headers:{"User-Agent":"AEGI-controlled-audit/1.0","Authorization":"Bearer synthetic-never-forward"}});
+  const r=await call({req,meta:{"x402/payment":proof},verifyTransfer:async (inner,env,id)=>{
+   internalId=id;
+   assert.match(id,/^[0-9a-f-]{36}$/);
+   assert.equal(inner.headers.get("User-Agent"),"AEGI-controlled-audit/1.0");
+   assert.equal(inner.headers.has("Authorization"),false);
+   return Response.json(terms,{status:402});
+  }});
+  assert.equal(r.isError,true);
+ }finally{console.log=previous;}
+ assert.ok(logs.length>=3);
+ assert.ok(logs.every(x=>x.attempt_id===internalId&&x.source==="self_declared_control"));
+ assert.ok(!JSON.stringify(logs).includes("synthetic-never-forward"));
+});
