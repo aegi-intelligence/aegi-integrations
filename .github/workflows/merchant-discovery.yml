@@ -1,0 +1,57 @@
+name: AgentCash merchant discovery
+on:
+  pull_request:
+    paths:
+      - worker.mjs
+      - payments-lab/merchant-discovery.mjs
+      - tests/merchant-discovery.test.mjs
+      - .github/workflows/merchant-discovery.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  merchant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/merchant-discovery.test.mjs
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Check Worker discovery and unsigned challenge agree
+        run: |
+          cat > /tmp/aegi-loader.mjs <<'LOADER'
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === 'cloudflare:workers') return {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true};
+            return nextResolve(specifier,context);
+          }
+          LOADER
+          node --experimental-loader /tmp/aegi-loader.mjs --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import worker from './worker.mjs';
+          const origin='https://aegi-integrations.malglaivecyril.workers.dev';
+          const env={AEGI_ENABLE_MAINNET_SETTLEMENT:'1',AEGI_PROD_RECIPIENT:'0x'+'1'.repeat(40)};
+          const doc=await (await worker.fetch(new Request(origin+'/openapi.json'),env)).json();
+          for(const path of ['/validate-json','/verify-transfer']){
+            const op=doc.paths[path].post;
+            assert.equal(op['x-payment-info'].price.amount,'0.01');
+            const req=new Request(origin+path,{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'AEGI-controlled-merchant/1.0'},body:JSON.stringify(op.requestBody.content['application/json'].example)});
+            const r=await worker.fetch(req,env);
+            assert.equal(r.status,402);
+            const challenge=JSON.parse(atob(r.headers.get('PAYMENT-REQUIRED')));
+            assert.equal(challenge.x402Version,2);
+            assert.equal(challenge.accepts[0].amount,'10000');
+            assert.equal(challenge.accepts[0].network,'eip155:8453');
+            assert.equal(challenge.accepts[0].payTo,env.AEGI_PROD_RECIPIENT);
+            assert.equal(challenge.resource.url,origin+path);
+          }
+          const manifest=await worker.fetch(new Request(origin+'/.well-known/x402'),env);
+          assert.equal(manifest.status,200);
+          const guide=await worker.fetch(new Request(origin+'/llms.txt'),env);
+          assert.equal(guide.status,200);
+          console.log('Merchant metadata and unsigned challenge agree; no payment executed.');
+          JS
