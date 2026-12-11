@@ -1,0 +1,49 @@
+name: External merchant qualification (read only)
+on:
+  push:
+    branches:
+      - test/external-merchant-qualification
+    paths:
+      - .github/workflows/external-merchant-qualification.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  agentcash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Official AgentCash discovery
+        run: npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivecyril.workers.dev
+      - name: Official AgentCash check (unsigned only)
+        run: npx -y @agentcash/discovery@latest check https://aegi-integrations.malglaivecyril.workers.dev
+  agenstry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read-only readiness test (no listing submission)
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, re
+          from html.parser import HTMLParser
+          class Visible(HTMLParser):
+              def __init__(self): super().__init__(); self.skip=0; self.text=[]
+              def handle_starttag(self,t,a):
+                  if t in ('style','script'): self.skip+=1
+              def handle_endtag(self,t):
+                  if t in ('style','script'): self.skip=max(0,self.skip-1)
+              def handle_data(self,d):
+                  if not self.skip and d.strip(): self.text.append(d.strip())
+          target='https://aegi-integrations.malglaivecyril.workers.dev'
+          req=urllib.request.Request('https://agenstry.com/readiness',data=urllib.parse.urlencode({'url':target}).encode(),headers={'Content-Type':'application/x-www-form-urlencoded','User-Agent':'AEGI-controlled-qualification/1.0'})
+          with urllib.request.urlopen(req,timeout=45) as r:
+              p=Visible();p.feed(r.read(2*1024*1024).decode('utf-8','replace'))
+              print('HTTP',r.status)
+              for i,line in enumerate(p.text):
+                  if re.search(r'conformance|score|readiness|agent.?card|protocol|skill|runtime|identity|ownership|JSON.RPC|latency|passed|failed|warning|missing|/100|criterion|criteria|response|error|points|/25|/10|/15|/5',line,re.I):
+                      # Never emit review links or URL tokens into public CI logs.
+                      if len(line)<500 and not re.search(r'https?://|token=|review link|secret|password',line,re.I):print(line)
+          PY
