@@ -1,0 +1,28 @@
+name: A2A Registry public preflight
+on:
+  push:
+    branches:
+      - test/external-merchant-qualification
+    paths:
+      - .github/workflows/a2a-registry-scan.yml
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Scan canonical public Agent Card without saving
+        run: |
+          python3 - <<'PY'
+          import json,urllib.request
+          url='https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json'
+          req=urllib.request.Request('https://api.a2a-registry.org/public/ingest/scan',data=json.dumps({'url':url}).encode(),headers={'Content-Type':'application/json','User-Agent':'AEGI-controlled-registry/1.0'})
+          with urllib.request.urlopen(req,timeout=45) as r:
+              d=json.load(r)
+              assert d.get('success') is True, 'Registry scan was not successful'
+              data=d.get('data',{})
+              print('Registry scan success; fields:', ', '.join(data.keys()))
+              for k in ['package_name','packageName','display_name','displayName','manifest_url','manifestUrl','exists','existing','existingAgent','status','protocolVersion','id']:
+                  if k in data and isinstance(data[k],(str,bool,int)): print(k, str(data[k])[:300])
+          PY
