@@ -12,10 +12,12 @@ Use this skill when an external deterministic check is useful before a business 
 Origin: https://aegi-integrations.malglaivecyril.workers.dev
 
 ```sh
-npx agentcash@latest discover https://aegi-integrations.malglaivecyril.workers.dev
+npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivecyril.workers.dev
 ```
 
 Check live payment terms against /openapi.json. Install and use a trusted AgentCash or x402 client only with operator approval.
+
+A2A clients: fetch the [Agent Card](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json). Free text discovery returns instructions; paid operations require a structured request and authorized x402 proof.
 
 ## JSON integrity gate
 

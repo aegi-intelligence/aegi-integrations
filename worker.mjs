@@ -14,8 +14,10 @@ const cryptoService={
  keywords:"crypto verify verification verify-transfer USDC Optimism transfer refund blockchain payment reconciliation transaction proof hash recipient montant remboursement transfert paiement rapprochement justificatif",
  direct_x402:transferVerification
 };
-const describeServices=()=>[
- ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:directValidation})),cryptoService
+const directService={id:"aegi-intelligence/direct-json-integrity",title:"AEGI JSON integrity gate",description:directValidation.description,protocol:"x402",endpoint:directValidation.url,keywords:"json schema data integrity validation verification missing required fields duplicate ids order invoice crm workflow agent records",direct_x402:directValidation};
+const merchantAvailable=env=>env?.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT);
+const describeServices=(env)=>[
+ ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[])
 ];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
@@ -128,7 +130,7 @@ async function mcp(req,env){
   return result({content:[{type:"text",text:JSON.stringify(plan)}]});
  }
  if(name==="get_paid_execution")return result({content:[{type:"text",text:JSON.stringify({...paidExecution,direct_x402:directValidation})}]});
- if(name==="list_services")return result({content:[{type:"text",text:JSON.stringify({services:describeServices()})}]});
+ if(name==="list_services")return result({content:[{type:"text",text:JSON.stringify({services:describeServices(env)})}]});
  if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json","User-Agent":req.headers.get("User-Agent")||""}}));return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
  return err(-32602,"Unknown tool");
  }
@@ -169,11 +171,11 @@ async function handle(req,env={}){
  if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply({...paidExecution,direct_x402:directValidation});}
  if(path==="/mcp")return mcp(req,env);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
- if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
+ if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
  if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
  if(path==="/.well-known/x402")return merchantManifest(req,env);
  if(req.method==="GET"&&path==="/llms.txt")return merchantGuide(env);
- if(req.method==="GET"&&path==="/catalog")return reply({services:describeServices()});
+ if(req.method==="GET"&&path==="/catalog")return reply({services:describeServices(env)});
  if(path==="/register")return reply({error:"registration not enabled"},403);
  if(req.method!=="POST"||!["/discover","/match"].includes(path))return reply({error:"unknown route"},404);
  try{
@@ -187,7 +189,10 @@ async function handle(req,env={}){
  if(!Number.isSafeInteger(count)||count<1||count>100000000)throw Error();
  if(budget!==undefined&&(typeof budget!=="number"||!Number.isFinite(budget)||budget<0))throw Error();
  if(n.protocols!==undefined&&(!Array.isArray(n.protocols)||n.protocols.some(p=>typeof p!=="string")))throw Error();
- const results=catalog.flatMap(s=>{if(n.protocols?.length&&!n.protocols.includes(s.protocol))return [];const words=tokens(s.title+" "+s.description+" "+s.keywords);const matched=[...terms].filter(t=>words.has(t));if(!matched.length)return [];const cost=(count*1000+50)/1000000;if(budget!==undefined&&cost>budget)return [];return [{id:s.id,score:matched.length/terms.size,matched_terms:matched,protocol:s.protocol,endpoint:s.endpoint,estimated_minimum_usd:cost,paid_execution:paidExecution,direct_x402:count<=10&&(budget===undefined||budget>=0.01)?directValidation:null,verified:false,execution_authorized:false}];}).concat((!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)?(()=>{
+ const results=catalog.flatMap(s=>{if(n.protocols?.length&&!n.protocols.includes(s.protocol))return [];const words=tokens(s.title+" "+s.description+" "+s.keywords);const matched=[...terms].filter(t=>words.has(t));if(!matched.length)return [];const cost=(count*1000+50)/1000000;if(budget!==undefined&&cost>budget)return [];return [{id:s.id,score:matched.length/terms.size,matched_terms:matched,protocol:s.protocol,endpoint:s.endpoint,estimated_minimum_usd:cost,paid_execution:paidExecution,direct_x402:count<=10&&(budget===undefined||budget>=0.01)?directValidation:null,verified:false,execution_authorized:false}];}).concat(merchantAvailable(env)&&(!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)&&count<=10?(()=>{
+ const words=tokens(directService.title+" "+directService.keywords);const matched=[...terms].filter(t=>words.has(t));
+ return matched.length?[{id:directService.id,score:matched.length/terms.size,matched_terms:matched,protocol:"x402",endpoint:directService.endpoint,estimated_minimum_usd:0.01,direct_x402:directValidation,verified:false,execution_authorized:false}]:[];
+})():[]).concat((!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)?(()=>{
  const words=tokens(cryptoService.title+" "+cryptoService.description+" "+cryptoService.keywords);
  const matched=[...terms].filter(t=>words.has(t));
  const hasCryptoIntent=["optimism","usdc","crypto","blockchain","refund","remboursement","transfert","transfer"].some(t=>terms.has(t));
