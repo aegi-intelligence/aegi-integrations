@@ -3,6 +3,7 @@ import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson } from "./x402-worker.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
+import { privateFinancialExport } from "./payments-lab/private-financial-export.mjs";
 import { privateDashboard } from "./radar/private-dashboard.mjs";
 import { dashboard } from "./radar/dashboard.mjs";
 const catalog=[{id:"aegi-intelligence/aegi-data-integrity-checker",title:"JSON & AI Agent Data Validator — AEGI",description:"Validate JSON records, AI agent outputs and API responses; detect duplicate IDs, missing fields, invalid types and stale timestamps.",protocol:"mcp",endpoint:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",keywords:"data integrity schema validation workflow validation transaction validation",price_per_record_usd:0.001,minimum_start_usd:0.00005}];
@@ -198,6 +199,7 @@ export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
+ if(path==="/private/financial-export")return privateFinancialExport(req,env);
  if(path==="/private")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
