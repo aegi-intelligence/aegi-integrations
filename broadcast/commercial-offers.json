@@ -1,9 +1,59 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-06",
+  "updated": "2026-12-11",
   "publisher": "AEGI Intelligence",
   "purpose": "Public offer information for human and machine-assisted product discovery. This file is descriptive only and does not authorize or execute purchases.",
   "offers": [
+    {
+      "id": "aegi-direct-json",
+      "name": "AEGI JSON integrity gate",
+      "kind": "hosted_validation",
+      "availability": "public_x402_endpoint",
+      "endpoint": "https://aegi-integrations.malglaivecyril.workers.dev/validate-json",
+      "method": "POST",
+      "openapi": "https://aegi-integrations.malglaivecyril.workers.dev/openapi.json",
+      "agent_card": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json",
+      "price": {
+        "currency": "USDC",
+        "amount": "0.01",
+        "network": "eip155:8453",
+        "billing": "per_call"
+      },
+      "capabilities": [
+        "required field checks",
+        "duplicate IDs within submitted batch"
+      ],
+      "limitations": [
+        "1–10 JSON objects",
+        "4096 bytes",
+        "not persistent deduplication"
+      ],
+      "checkout": "authorized x402 V2 client; follow live PAYMENT-REQUIRED terms"
+    },
+    {
+      "id": "aegi-direct-transfer",
+      "name": "AEGI finalized Optimism USDC transfer verification",
+      "kind": "hosted_validation",
+      "availability": "public_x402_endpoint",
+      "endpoint": "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+      "method": "POST",
+      "openapi": "https://aegi-integrations.malglaivecyril.workers.dev/openapi.json",
+      "agent_card": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json",
+      "price": {
+        "currency": "USDC",
+        "amount": "0.01",
+        "network": "eip155:8453",
+        "billing": "per_call"
+      },
+      "capabilities": [
+        "finalized Optimism USDC transfer hash, recipient and amount verification"
+      ],
+      "limitations": [
+        "Optimism native USDC only",
+        "fee paid separately on Base"
+      ],
+      "checkout": "authorized x402 V2 client; follow live PAYMENT-REQUIRED terms"
+    },
     {
       "id": "aegi-workflow-guard",
       "name": "AEGI Workflow Guard V1.0",
