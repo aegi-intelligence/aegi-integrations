@@ -1,16 +1,26 @@
 {
   "name": "AEGI Discovery",
   "version": "0.4.0",
-  "status": "experimental",
+  "status": "public discovery and paid verification pilot",
   "registry_identity": "io.github.aegi-intelligence/aegi-discovery",
   "interfaces": {
     "mcp": "https://aegi-integrations.malglaivecyril.workers.dev/mcp",
     "openapi": "https://aegi-integrations.malglaivecyril.workers.dev/openapi.json",
     "manifest": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/aegi-discovery.json",
-    "catalog": "https://aegi-integrations.malglaivecyril.workers.dev/catalog"
+    "catalog": "https://aegi-integrations.malglaivecyril.workers.dev/catalog",
+    "a2a": "https://aegi-integrations.malglaivecyril.workers.dev/a2a",
+    "agent_card": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json",
+    "a2a_legacy": "https://aegi-integrations.malglaivecyril.workers.dev/a2a/v0.3",
+    "agent_card_legacy": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent.json",
+    "x402": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json",
+    "agent_guide": "https://aegi-integrations.malglaivecyril.workers.dev/llms.txt"
   },
   "provider": "https://apify.com/aegi-intelligence/aegi-data-integrity-checker",
   "registry_publication": "workflow succeeded; independent listing verification pending",
-  "a2a": false,
-  "anp": false
+  "a2a": true,
+  "anp": false,
+  "a2a_versions": [
+    "1.0",
+    "0.3"
+  ]
 }
