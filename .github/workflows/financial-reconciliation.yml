@@ -5,6 +5,12 @@ on:
       - payments-lab/financial-reconciliation.mjs
       - payments-lab/run-financial-reconciliation.mjs
       - tests/financial-reconciliation.test.mjs
+      - tests/financial-ledger.test.mjs
+      - payments-lab/financial-ledger.mjs
+      - payments-lab/run-financial-ledger.mjs
+      - payments-lab/private-financial-export.mjs
+      - x402-worker.mjs
+      - worker.mjs
       - .github/workflows/financial-reconciliation.yml
   workflow_dispatch:
 permissions:
@@ -20,7 +26,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/financial-reconciliation.test.mjs
+      - run: node --test tests/financial-reconciliation.test.mjs tests/financial-ledger.test.mjs
   reference-readonly:
     runs-on: ubuntu-latest
     timeout-minutes: 3
