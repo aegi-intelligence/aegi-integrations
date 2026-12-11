@@ -1,14 +1,3 @@
-
-
-## Discover the USDC transfer verification service
-
-Use the MCP tool `get_transfer_verification`, or search `POST /discover` for “verify an Optimism USDC refund by transaction hash, recipient and amount”. The discovery tool returns instructions and does not authorize payment.
-
-The check compares a finalized native USDC transfer on Optimism Mainnet with the expected hash, recipient and amount. The x402 service fee is 0.01 USDC on Base Mainnet. Use the live `PAYMENT-REQUIRED` header for payment terms.
-
-- [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json)
-- [Machine-readable x402 manifest](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json)
-
 # AEGI Integrations
 
 **Validate before you execute.**
@@ -16,6 +5,25 @@ The check compares a finalized native USDC transfer on Optimism Mainnet with the
 Data integrity and pre-execution validation for AI agents, automated workflows and autonomous systems.
 
 AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
+
+## Direct agent verification — x402 on Base
+
+Two live deterministic verification APIs, each priced at **0.01 USDC per call**. No Apify account is required for these direct APIs. Discovery is free; actual verification requires authorized payment.
+
+| Service | When to use |
+| --- | --- |
+| [JSON integrity gate](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) — POST /validate-json | Before a CRM, order, invoice or agent workflow: detect missing/null/blank required fields and duplicate IDs within 1–10 JSON objects. |
+| [Finalized Optimism USDC transfer verification](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) — POST /verify-transfer | Check a transaction hash, recipient and exact amount in USDC base units. The verification fee is paid on Base. |
+
+**Connect your agent:** [A2A 1.0 Agent Card](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json) · [A2A 0.3 card](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent.json) · [MCP](https://aegi-integrations.malglaivecyril.workers.dev/mcp) · [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) · [Agent skill](./skills/aegi-verification/SKILL.md) · [Agent guide](https://aegi-integrations.malglaivecyril.workers.dev/llms.txt).
+
+Free catalogue discovery with the official CLI:
+
+```sh
+npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivecyril.workers.dev
+```
+
+A PASS is limited to the documented checks. Never execute downstream actions without your own authorization and policy checks. On uncertain payment, recover the original operation rather than signing again. The Apify service and local toolkit below are separate offers.
 
 ## Choose your AEGI validation product
 
@@ -201,7 +209,7 @@ Experimental read-only capability discovery service (one curated provider; not a
 - Catalog: https://aegi-integrations.malglaivecyril.workers.dev/catalog
 - Official MCP Registry identity: `io.github.aegi-intelligence/aegi-discovery`
 
-Clients may connect using Streamable HTTP, list the tools and call `discover_services` or `list_services`. Discovery is free of execution and payment side effects. Results are unverified candidates; the caller must independently verify suitability, authorization and actual cost before invoking a provider. Registration is disabled. A2A and ANP are not implemented.
+Clients may connect using Streamable HTTP, list the tools and call `discover_services` or `list_services`. Discovery is free of execution and payment side effects. Results are unverified candidates; the caller must independently verify suitability, authorization and actual cost before invoking a provider. Third-party registration is disabled in this discovery API. A2A 1.0 and 0.3 are available through the public Agent Cards above; ANP is not implemented.
 
 ## Four-axis AEGI program
 
@@ -211,3 +219,13 @@ Clients may connect using Streamable HTTP, list the tools and call `discover_ser
 - [Intelligence — experimental evidence ledger](./intelligence/evidence.json)
 
 [Operational roadmap and evidence criteria](./strategy/FOUR-AXES.md). Controlled tests are not independent acquisition; paid conversion must be verified separately.
+
+
+## Discover the USDC transfer verification service
+
+Use the MCP tool `get_transfer_verification`, or search `POST /discover` for “verify an Optimism USDC refund by transaction hash, recipient and amount”. The discovery tool returns instructions and does not authorize payment.
+
+The check compares a finalized native USDC transfer on Optimism Mainnet with the expected hash, recipient and amount. The x402 service fee is 0.01 USDC on Base Mainnet. Use the live `PAYMENT-REQUIRED` header for payment terms.
+
+- [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json)
+- [Machine-readable x402 manifest](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json)
