@@ -45,7 +45,7 @@ export function receiptTransfers(receipt, recipient=AEGI) {
       eq(a.topics[1],addrTopic(payer)) && hash(a.topics[2]) && a.data==="0x" && qty(a.logIndex)+1n===index);
     const nonce=authorization.length===1 ? authorization[0].topics[2].toLowerCase() : null;
     result.push({key,transaction_hash:receipt.transactionHash.toLowerCase(),block_number:qty(receipt.blockNumber).toString(),block_hash:receipt.blockHash.toLowerCase(),
-      log_index:index.toString(),payer,recipient:recipient.toLowerCase(),nonce,amount_base_units:units.toString(),
+      timestamp:receipt.block_timestamp??null,log_index:index.toString(),payer,recipient:recipient.toLowerCase(),nonce,amount_base_units:units.toString(),
       amount_usdc:formatUsdc(units),classification:nonce && units===PRICE ? "x402_price_candidate" : "unattributed_transfer"});
   }
   return result;
@@ -77,7 +77,9 @@ async function checkedReceipt(rpc,tx,finalized) {
   if(!r || !eq(r.transactionHash,tx) || qty(r.blockNumber)>finalized) throw Error("receipt not finalized");
   const block=await rpc("eth_getBlockByNumber",[r.blockNumber,false]);
   if(!block || qty(block.number)!==qty(r.blockNumber) || !eq(block.hash,r.blockHash)) throw Error("receipt not canonical");
-  return r;
+  const seconds=block.timestamp==null?null:qty(block.timestamp);
+  if(seconds!==null&&seconds>8640000000000n)throw Error("invalid block timestamp");
+  return {...r,block_timestamp:seconds===null?null:new Date(Number(seconds)*1000).toISOString()};
 }
 export async function inspectTransaction(rpc,tx,recipient=AEGI) {
   const finalized=await anchor(rpc);
