@@ -321,6 +321,30 @@ export class AegiPaymentJournal extends DurableObject {
     )`);
   }
 
+  // Internal RPC only. Never return customer input, verdict, proof or idempotency key.
+  financialPage(after=0, ceiling=null) {
+    if(this.payment.network!=="eip155:8453")throw Error("mainnet journal required");
+    if(!Number.isSafeInteger(after)||after<0|| (ceiling!==null&&(!Number.isSafeInteger(ceiling)||ceiling<after)))throw Error("invalid cursor");
+    const high=ceiling??Number(this.sql.exec("SELECT COALESCE(MAX(rowid),0) AS high FROM calls").one().high);
+    if(!Number.isSafeInteger(high)||high<after)throw Error("invalid journal high water mark");
+    const rows=this.sql.exec("SELECT rowid AS seq,id,authorization,pay_to,first_block,settlement FROM calls WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT 101",after,high).toArray();
+    const page=rows.slice(0,100).map(row=>{
+      const [payer,nonce,...rest]=row.authorization.split(":");
+      if(rest.length||!address.test(payer)||!hash.test(nonce)||!address.test(row.pay_to)||!hash.test("0x"+row.id))throw Error("invalid stored journal row");
+      if(row.pay_to.toLowerCase()!==this.payment.payTo.toLowerCase())throw Error("journal recipient changed");
+      let transaction_hash=null;
+      if(row.settlement!==null){
+        const receipt=JSON.parse(atob(row.settlement));
+        if(receipt.success!==true||receipt.network!==this.payment.network||!hash.test(receipt.transaction))throw Error("invalid stored receipt");
+        transaction_hash=receipt.transaction.toLowerCase();
+      }
+      return {id:row.id,payer,nonce,recipient:row.pay_to,amount_base_units:this.payment.amount,
+        first_block:row.first_block,transaction_hash,settlement_state:transaction_hash?"reported":"pending"};
+    });
+    return {network:this.payment.network,recipient:this.payment.payTo.toLowerCase(),ceiling:high,
+      next_after:rows.length>100?Number(rows[99].seq):null,rows:page};
+  }
+
   async recover(row) {
     const { network, asset, rpc: paymentRpc, amount } = this.payment;
     const [payer, nonce] = row.authorization.split(":");
