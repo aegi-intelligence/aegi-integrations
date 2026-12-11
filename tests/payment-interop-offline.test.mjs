@@ -8,7 +8,7 @@ import { Buffer } from "node:buffer";
 const original = await readFile(new URL("../x402-worker.mjs", import.meta.url), "utf8");
 const source = original.replace('import { DurableObject } from "cloudflare:workers";', 'class DurableObject {}');
 assert.notEqual(source, original, "Cloudflare import must be replaced for Node");
-const { verifyTransfer } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+const { verifyTransfer, safeFacilitatorReason } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const base = "https://aegi-integrations.malglaivecyril.workers.dev";
 const recipient = "0x" + "1".repeat(40);
 const env = {AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:recipient,
@@ -69,4 +69,21 @@ test("missing recipient is fail-closed and browser-readable",async()=>{
 test("unsupported method stays 405",async()=>{
   const r=await verifyTransfer(req("/verify-transfer","GET"),env);
   assert.equal(r.status,405);cors(r);
+});
+
+test("facilitator reasons use an allowlist and never retain free-form data",()=>{
+ assert.equal(safeFacilitatorReason("invalid_exact_evm_insufficient_balance"),"invalid_exact_evm_insufficient_balance");
+ for(const bad of [undefined,null,{}, "invalid_signature: private signed proof", "0x"+ "a".repeat(64)])
+  assert.equal(safeFacilitatorReason(bad),"unknown_or_unclassified");
+});
+test("HTTP client cannot control attempt ID; MCP internal ID is retained",async()=>{
+ const ids=[];
+ const mock={...env,AEGI_PAYMENT_JOURNAL:{getByName(){return {fetch(request){
+  ids.push(request.headers.get("x-aegi-attempt-id"));return Response.json({}, {status:402});
+ }}}}};
+ const input=()=>req("/validate-json","POST",{"PAYMENT-SIGNATURE":"synthetic-proof","x-aegi-attempt-id":"spoof"},"{}");
+ await verifyTransfer(input(),mock);
+ const internal="12345678-1234-4234-8234-123456789abc";
+ await verifyTransfer(input(),mock,internal);
+ assert.notEqual(ids[0],"spoof");assert.equal(ids[1],internal);
 });
