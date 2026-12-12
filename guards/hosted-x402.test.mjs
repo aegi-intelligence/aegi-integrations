@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {DatabaseSync} from "node:sqlite";
 import {generateKeyPairSync,sign,createHash} from "node:crypto";
-import {GUARD_URL} from "./hosted-guard.mjs";
+import {GUARD_URL,GUARD_TOOL,GUARD_MCP_RESOURCE} from "./hosted-guard.mjs";
+import {paidToolCall,paidToolDefinitions} from "../payments-lab/mcp-x402-adapter.mjs";
 
 // Exercise the production module's routing and journal with only the platform
 // DurableObject base class substituted. The SQLite schema and settlement logic
@@ -31,7 +32,7 @@ const execution=()=>({guard:"execution",intent:command,policy:envelope("mandate"
 const proofCheck=()=>{const e={...binding,source:"ledger",resultDigest:"sha256:"+"a".repeat(64)};return {guard:"proof",expected:envelope("expectation",e),evidence:envelope("receipt",{...e,status:"confirmed",final:true})}};
 const proof=()=>({x402Version:2,resource:{url:GUARD_URL},accepted:{network,scheme:"exact",asset,amount:"10000",payTo:address},payload:{authorization:{from:payer,to:address,nonce,value:"10000"}}});
 function fixture(t,{settleFails=false,enabled=true}={}){
- const db=new DatabaseSync(":memory:");const sql={exec(q,...args){if(!args&&false)throw Error();if(q.startsWith("CREATE TABLE")){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);const rows=st.all(...args);return {toArray:()=>rows,one:()=>rows[0]}}};
+ const db=new DatabaseSync(":memory:");const sql={exec(q,...args){if(q.startsWith("CREATE TABLE")){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);const rows=st.all(...args);return {toArray:()=>rows,one:()=>rows[0]}}};
  const counts={verify:0,settle:0,rpc:0};const original=globalThis.fetch;
  globalThis.fetch=async(url,opts)=>{
   if(String(url).endsWith("/verify")){counts.verify++;return Response.json({isValid:true});}
@@ -68,3 +69,16 @@ test("a valid negative decision is a completed billable check",async t=>{const {
 test("uncertain settlement never triggers a new debit on retry",async t=>{const {env,counts}=fixture(t,{settleFails:true});const b=payment(),p=proof();assert.equal((await call(env,b,p)).status,409);assert.equal((await call(env,b,p)).status,409);assert.equal(counts.settle,1)});
 test("same authorization cannot pay another existing route",async t=>{const {env,counts}=fixture(t);const p=proof();assert.equal((await call(env,payment(),p)).status,200);const r=await call(env,{records:[{id:"1"}],requiredFields:["id"]},p,new URL("/validate-json",GUARD_URL), "a".repeat(64));assert.equal(r.status,409);assert.equal(counts.settle,1)});
 test("wrong payment resource never settles",async t=>{const {env,counts}=fixture(t);const p=proof();p.resource.url="https://other.invalid";assert.equal((await call(env,payment(),p)).status,402);assert.equal(counts.settle,0)});
+
+test("MCP pilot hidden when disabled and shares x402 journal when enabled",async t=>{
+ const {env,counts}=fixture(t);const defs=paidToolDefinitions({input_schema:{}},{input_schema:{}},true,false);
+ assert.equal(defs.some(x=>x.name===GUARD_TOOL),false);
+ assert.equal(paidToolDefinitions({input_schema:{}},{input_schema:{}},true,true).some(x=>x.name===GUARD_TOOL),true);
+ const req=new Request(new URL("/mcp",GUARD_URL),{method:"POST"}),args=payment();
+ const invoke=(meta,config=env)=>paidToolCall({req,env:config,name:GUARD_TOOL,args,meta,verifyTransfer});
+ const disabled=await invoke({}, {...env,AEGI_ENABLE_GUARD_PILOT:"0"});assert.equal(disabled.isError,true);
+ const challenge=await invoke({});assert.equal(challenge.structuredContent.resource.url,GUARD_MCP_RESOURCE);
+ const p=proof();p.resource.url=GUARD_MCP_RESOURCE;
+ const paid=await invoke({"x402/payment":p});assert.equal(paid.structuredContent.status,"PASS");assert.equal(paid._meta["x402/payment-response"].success,true);
+ const again=await invoke({"x402/payment":p});assert.equal(again.structuredContent.recovered,true);assert.equal(counts.settle,1);
+});
