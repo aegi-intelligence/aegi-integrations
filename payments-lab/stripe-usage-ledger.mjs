@@ -23,9 +23,12 @@ export class SandboxUsageLedger {
     id TEXT PRIMARY KEY NOT NULL, customer_ref TEXT NOT NULL, month TEXT NOT NULL,
     route TEXT NOT NULL CHECK(route IN ('/validate-json','/verify-transfer')),
     input_digest TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('reserved','completed','failed')),
-    outcome_digest TEXT, CHECK ((state='reserved' AND outcome_digest IS NULL) OR
+    outcome_digest TEXT, result_json TEXT, CHECK ((state='reserved' AND outcome_digest IS NULL) OR
       (state IN ('completed','failed') AND outcome_digest IS NOT NULL))
   )`);
+  // Sandbox schema migration for pre-existing laboratory databases.
+  if(!sql.exec("PRAGMA table_info(stripe_sandbox_usage)").toArray().some(c=>c.name==="result_json"))
+   sql.exec("ALTER TABLE stripe_sandbox_usage ADD COLUMN result_json TEXT");
   sql.exec("CREATE INDEX IF NOT EXISTS stripe_sandbox_period ON stripe_sandbox_usage(customer_ref,month,state,id)");
  }
  get(id){return this.sql.exec("SELECT * FROM stripe_sandbox_usage WHERE id=?",id).toArray()[0];}
@@ -37,19 +40,20 @@ export class SandboxUsageLedger {
   VALUES(?,?,?,?,?,'reserved') ON CONFLICT(id) DO NOTHING RETURNING id`,
   e.id,e.customerRef,e.month,e.route,e.inputDigest).toArray();
   const row=bound(this.get(e.id),e);
-  return {created:inserted.length===1,state:row.state,outcomeDigest:row.outcome_digest};
+  return {created:inserted.length===1,state:row.state,outcomeDigest:row.outcome_digest,resultJson:row.result_json};
  }
  // A trusted completed validation (including a negative verdict) can be billable.
  // Transport/system failures are terminal and excluded. Never pass client claims as outcomes.
- finish(e,{state,outcomeDigest}){
+ finish(e,{state,outcomeDigest,resultJson=null}){
   validate(e);
   if(!["completed","failed"].includes(state)||!matches(hash,outcomeDigest))throw new Error("invalid outcome");
+  if(resultJson!==null&&(state!=="completed"||typeof resultJson!=="string"||resultJson.length>16384))throw Error("invalid stored result");
   bound(this.get(e.id),e);
-  this.sql.exec(`UPDATE stripe_sandbox_usage SET state=?,outcome_digest=?
+  this.sql.exec(`UPDATE stripe_sandbox_usage SET state=?,outcome_digest=?,result_json=?
    WHERE id=? AND customer_ref=? AND month=? AND route=? AND input_digest=? AND state='reserved'`,
-   state,outcomeDigest,e.id,e.customerRef,e.month,e.route,e.inputDigest);
+   state,outcomeDigest,resultJson,e.id,e.customerRef,e.month,e.route,e.inputDigest);
   const row=bound(this.get(e.id),e);
-  if(row.state!==state||row.outcome_digest!==outcomeDigest)throw new Error("terminal outcome conflict");
+  if(row.state!==state||row.outcome_digest!==outcomeDigest||row.result_json!==resultJson)throw new Error("terminal outcome conflict");
   return {state:row.state,outcomeDigest:row.outcome_digest};
  }
  // A snapshot, not an invoice closing operation. Reconciliation and period freezing are separate future work.
