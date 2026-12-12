@@ -1,0 +1,29 @@
+{
+  "name": "aegi-stripe-sandbox",
+  "main": "stripe-sandbox-worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AEGI_STRIPE_SANDBOX_JOURNAL",
+        "class_name": "AegiStripeSandboxJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "stripe-sandbox-v1",
+      "new_sqlite_classes": [
+        "AegiStripeSandboxJournal"
+      ]
+    }
+  ],
+  "vars": {
+    "AEGI_STRIPE_SANDBOX_ONLY": "1",
+    "AEGI_ENABLE_MAINNET_SETTLEMENT": "0",
+    "AEGI_ENABLE_MPP_MAINNET": "0"
+  },
+  "keep_vars": true
+}

@@ -1,0 +1,45 @@
+import {DurableObject} from "cloudflare:workers";
+import {validateJson,verdict} from "../x402-worker.mjs";
+import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
+import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
+import {createSandboxHttpHandler} from "./stripe-sandbox-http.mjs";
+import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
+import {previewSandboxStripe,StripeSandboxDiagnostic} from "./stripe-preview-transport.mjs";
+const hex=/^[0-9a-f]{64}$/;
+const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
+function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+function enabled(env){return env.AEGI_STRIPE_SANDBOX_ONLY==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="1"&&env.AEGI_ENABLE_MPP_MAINNET!=="1"&&hex.test(env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST??"")&&/^[A-Za-z0-9_-]{1,128}$/.test(env.AEGI_STRIPE_CUSTOMER_REF??"");}
+export class AegiStripeSandboxJournal extends DurableObject {
+ constructor(ctx,env){super(ctx,env);this.ledger=new SandboxUsageLedger(ctx.storage.sql,1000);}
+ async fetch(request){
+  const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
+  try{
+   const url=new URL(request.url);
+   if(url.pathname==="/sandbox/stripe/preview"){
+    if(request.method!=="POST")return reply(405,{error:"POST required"});
+    const auth=request.headers.get("authorization")??"";
+    if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST??"")||equal(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST))return reply(401,{error:"administrator authorization required"});
+    const month=url.searchParams.get("month");
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??""))return reply(400,{error:"month required"});
+    const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
+    const aggregation=buildSandboxPreview({...p,events:this.ledger.completedEvents(p)});
+    if(!aggregation.count)return reply(200,{count:0,total_minor:0,livemode:false});
+    try{
+     const result=await previewSandboxStripe({livemode:false,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,aggregation});
+     return reply(200,result);
+    }catch(error){
+     if(error instanceof StripeSandboxDiagnostic)return reply(503,{error:error.code,...(Number.isInteger(error.httpStatus)?{stripe_http_status:error.httpStatus}:{})});
+     return reply(503,{error:"stripe_preview_internal_error"});
+    }
+   }
+   const cfg={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,tokenDigest:env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST,ledger:this.ledger,validateJson};
+   const handler=createSandboxHttpHandler({livemode:false,executeJson:createSandboxJsonBridge(cfg),executeTransfer:createSandboxJsonBridge({...cfg,route:"/verify-transfer",verifyTransfer:verdict})});
+   return await handler(request);
+  }catch{return reply(503,{error:"sandbox temporarily unavailable"});}
+ }
+}
+export default {async fetch(request,env){
+ if(!enabled(env)||!env.AEGI_STRIPE_SANDBOX_JOURNAL)return reply(503,{error:"sandbox disabled"});
+ return env.AEGI_STRIPE_SANDBOX_JOURNAL.getByName("isolated-stripe-pilot-v1").fetch(request);
+}};

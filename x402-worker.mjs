@@ -192,7 +192,7 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
   return result;
 }
 
-async function verdict([transaction, recipient, amount]) {
+export async function verdict([transaction, recipient, amount]) {
   const [chain, receipt, finalized] = await Promise.all([
     rpc("eth_chainId", []),
     rpc("eth_getTransactionReceipt", [transaction]),
