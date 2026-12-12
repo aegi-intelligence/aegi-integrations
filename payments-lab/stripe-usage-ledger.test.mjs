@@ -8,7 +8,7 @@ import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 function make(db){
  return new SandboxUsageLedger({exec(sql,...args){
-  const stmt=db.prepare(sql); const rows=/^SELECT\b|\bRETURNING\b/i.test(sql.trim())?stmt.all(...args):(stmt.run(...args),[]);
+  const stmt=db.prepare(sql); const rows=/^(SELECT|PRAGMA)\b|\bRETURNING\b/i.test(sql.trim())?stmt.all(...args):(stmt.run(...args),[]);
   return {toArray:()=>rows};
  }});
 }
