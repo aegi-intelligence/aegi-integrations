@@ -4,7 +4,7 @@ import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
 import {createSandboxHttpHandler} from "./stripe-sandbox-http.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
-import {previewSandboxStripe} from "./stripe-preview-transport.mjs";
+import {previewSandboxStripe,StripeSandboxDiagnostic} from "./stripe-preview-transport.mjs";
 const hex=/^[0-9a-f]{64}$/;
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
@@ -25,8 +25,13 @@ export class AegiStripeSandboxJournal extends DurableObject {
     const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
     const aggregation=buildSandboxPreview({...p,events:this.ledger.completedEvents(p)});
     if(!aggregation.count)return reply(200,{count:0,total_minor:0,livemode:false});
-    const result=await previewSandboxStripe({livemode:false,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,aggregation});
-    return reply(200,result);
+    try{
+     const result=await previewSandboxStripe({livemode:false,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,aggregation});
+     return reply(200,result);
+    }catch(error){
+     if(error instanceof StripeSandboxDiagnostic)return reply(503,{error:error.code,...(Number.isInteger(error.httpStatus)?{stripe_http_status:error.httpStatus}:{})});
+     return reply(503,{error:"stripe_preview_internal_error"});
+    }
    }
    const cfg={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,tokenDigest:env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST,ledger:this.ledger,validateJson};
    const handler=createSandboxHttpHandler({livemode:false,executeJson:createSandboxJsonBridge(cfg),executeTransfer:createSandboxJsonBridge({...cfg,route:"/verify-transfer",verifyTransfer:verdict})});
