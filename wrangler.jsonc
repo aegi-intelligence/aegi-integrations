@@ -29,6 +29,8 @@
     }
   ],
   "vars": {
+    // Guard billing is locked until trusted operator onboarding and settlement qualification.
+    "AEGI_ENABLE_GUARD_PILOT": "0",
     "AEGI_ENABLE_MCP_X402": "1",
     "AEGI_ENABLE_MPP": "1",
     "AEGI_ENABLE_MPP_MAINNET": "1",
