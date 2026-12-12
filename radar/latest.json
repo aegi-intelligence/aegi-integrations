@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-12T07:50:49.259187+00:00",
+  "timestamp": "2026-12-12T19:27:47.474305+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,11 +18,11 @@
       "errors": []
     }
   },
-  "unique_signals": 23,
+  "unique_signals": 30,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 12,
-      "last_7d": 11,
+      "sample_count_30d": 23,
+      "last_7d": 22,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 5,
@@ -34,11 +34,11 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/gmanldn/smoothcast/issues/6590",
-        "https://github.com/luongnv89/music-cli/issues/189",
-        "https://github.com/luongnv89/music-cli/issues/186",
-        "https://github.com/thalixlabs/thalix/issues/10",
-        "https://github.com/databrickslabs/ontos/issues/1909"
+        "https://github.com/kosborne-cenergy/rebatestack/issues/3",
+        "https://github.com/ENZYME-APD/tapir-archicad-automation/issues/4055",
+        "https://github.com/FaserF/hassio-addons/issues/1496",
+        "https://github.com/atlanai/ai-registry/issues/357",
+        "https://github.com/luissimosa199/tickerscanner-page/issues/26"
       ]
     },
     "record_integrity": {
@@ -46,7 +46,7 @@
       "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Astra969/skills-integrate-mcp-with-copilot/issues/15",
-        "https://github.com/ruvnet/ruflo/issues/5371",
-        "https://github.com/JesseVahlfors/Portfolio_project/issues/35",
-        "https://github.com/ttchang1127/ttc-stock/issues/180",
-        "https://github.com/landrumc16/College-Football-Analytics/issues/200"
+        "https://github.com/rcbj/iya-sts/issues/2684",
+        "https://github.com/Drista4real/Project1/issues/148",
+        "https://github.com/ExoSpaceLabs/world-sat-monitor/issues/65",
+        "https://github.com/nguyen2234/ZhongWenHub/issues/58",
+        "https://github.com/erraggy/oastools/issues/782"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,10 +86,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/DecapodLabs/decapodlabs.github.io/issues/201",
-        "https://github.com/becksclair/sky-cua/issues/65",
-        "https://github.com/x-metheus/metheus/issues/356",
-        "https://github.com/martinappberg/chimaera/issues/601"
+        "https://github.com/MrVoicer/voicermail/issues/5",
+        "https://github.com/bug-ops/codex-plugins/issues/3"
       ]
     }
   },
