@@ -17,7 +17,7 @@ const request=(key="a",patch={})=>({token,key:key.repeat(64),raw:JSON.stringify(
 const period={livemode:false,customerRef:"demo",month:"2026-12"};
 async function withBridge(fn,validator=validateJson){
  const db=new DatabaseSync(":memory:");
- const ledger=new SandboxUsageLedger({exec(sql,...args){const s=db.prepare(sql);const rows=/^SELECT\b|\bRETURNING\b/i.test(sql.trim())?s.all(...args):(s.run(...args),[]);return{toArray:()=>rows};}});
+ const ledger=new SandboxUsageLedger({exec(sql,...args){const s=db.prepare(sql);const rows=/^(SELECT|PRAGMA)\b|\bRETURNING\b/i.test(sql.trim())?s.all(...args):(s.run(...args),[]);return{toArray:()=>rows};}});
  let now="2026-12-12T12:00:00Z",calls=0;
  const execute=createSandboxJsonBridge({...period,tokenDigest,ledger,clock:()=>new Date(now),validateJson:input=>{calls++;return validator(input);}});
  try{await fn({execute,ledger,count:()=>calls,advance:()=>{now="2027-01-01T12:00:00Z";},preview:()=>buildSandboxPreview({...period,events:ledger.completedEvents(period)})});}finally{db.close();}
