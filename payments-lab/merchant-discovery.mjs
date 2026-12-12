@@ -13,8 +13,11 @@ const transferOutput={type:"object",required:["status","transaction","block","fi
  status:{type:"string",enum:["confirmed","mismatch"]},transaction:hash,block:{type:"integer"},finalized_height:{type:"integer"},matching_event:{type:"string"},matching_events:{type:"integer"},reason:{type:"string"},verification_id:verificationId,recovered:{type:"boolean"}}};
 export function merchantOpenApi(base,env){
  const doc=structuredClone(base);
- doc.info.contact={name:"AEGI Intelligence",url:"https://github.com/aegi-intelligence/aegi-integrations/issues"};
- for(const path of ["/health","/catalog","/discover","/match"]){for(const verb of ["get","post"]){const op=doc.paths[path]?.[verb];if(op)op.security=[];}}
+doc.info.contact = {
+  name: "AEGI Intelligence",
+  email: "aegi.intelligence@proton.me",
+  url: "https://github.com/aegi-intelligence/aegi-integrations/issues"
+}; for(const path of ["/health","/catalog","/discover","/match"]){for(const verb of ["get","post"]){const op=doc.paths[path]?.[verb];if(op)op.security=[];}}
  doc.info.title="AEGI Intelligence — Data and Transfer Verification";
  doc.info.description="Deterministic pre-execution verification tools for AI agents, automation and reconciliation. Free discovery; paid validation via x402 when enabled.";
  doc.info["x-guidance"]=merchantEnabled(env)?"Before executing an order, invoice or agent workflow, use POST /validate-json to check required fields and duplicate IDs for up to 10 records (4096 bytes). For a finalized Optimism USDC transfer use POST /verify-transfer with transaction hash, recipient and amount in atomic units. Each check costs 0.01 USDC on Base via x402 V2. Obtain payment authorization; reuse the same request and signed authorization or private random idempotency key on retry. Do not retry with a new payment while settlement is uncertain. PASS is limited to the documented checks and is not a guarantee of data truth.": "Mainnet payment discovery is unavailable in this environment.";
