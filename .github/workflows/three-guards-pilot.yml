@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --check guards/testnet-settlement.mjs
       - run: node --test guards/*.test.mjs
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node guards/qualify-worker.mjs
