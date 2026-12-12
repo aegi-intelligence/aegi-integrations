@@ -23,3 +23,12 @@ test("modified actual command does not match signed policy",async()=>{assert.equ
 test("execution check matches exact command",async()=>{assert.equal((await evaluateHostedGuard({guard:"execution",intent:command,policy:envelope("mandate",policy)},env,now)).status,"PASS")});
 test("proof needs distinct expected and receipt assertions",async()=>{const e={...binding,resultDigest:"sha256:"+"a".repeat(64),source:"operator-ledger"};const p={guard:"proof",expected:envelope("expectation",e),evidence:envelope("receipt",{...e,status:"confirmed",final:true})};assert.equal((await evaluateHostedGuard(p,env,now)).status,"PASS");p.evidence=envelope("receipt",{...e,status:"confirmed",final:false});assert.equal((await evaluateHostedGuard(p,env,now)).status,"INCOMPLETE")});
 test("key cannot be reused across purposes",async()=>{const list=JSON.parse(env.AEGI_GUARD_TRUST_KEYS);list[1].rawPublicKey=list[0].rawPublicKey;assert.notEqual((await evaluateHostedGuard(payment(),{...env,AEGI_GUARD_TRUST_KEYS:JSON.stringify(list)},now)).status,"PASS")});
+
+test("public fixture keys and preview flag can never enable a live route",()=>{
+ const fixtureKeys=JSON.stringify(JSON.parse(env.AEGI_GUARD_TRUST_KEYS).map(k=>({...k,keyId:"preview-fixture-"+k.keyId,scope:"public-testnet-fixture"})));
+ const fixture={...env,AEGI_GUARD_TRUST_KEYS:fixtureKeys,AEGI_GUARD_PREVIEW_ONLY:"1",AEGI_ENABLE_MAINNET_SETTLEMENT:"0"};
+ assert.equal(guardEnabled(fixture),true);
+ assert.equal(guardEnabled({...fixture,AEGI_ENABLE_MAINNET_SETTLEMENT:"1"}),false);
+ assert.equal(guardEnabled({...fixture,AEGI_GUARD_PREVIEW_ONLY:"0"}),false);
+ assert.equal(guardEnabled({...fixture,AEGI_ENABLE_MAINNET_SETTLEMENT:undefined}),false);
+});
