@@ -58,7 +58,7 @@ try{
  const cases=[payment(false),execution(),proofCheck()];
  let terms;
  for(const body of cases){
-  const r=await post("/guard-check",body);assert.equal(r.status,402);terms=JSON.parse(atob(r.headers.get("PAYMENT-REQUIRED")));assert.equal(terms.resource.url,GUARD_URL);assert.equal(terms.accepts[0].network,"eip155:84532");assert.equal(terms.accepts[0].amount,"1000");assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);
+  const r=await post("/guard-check",body);assert.equal(r.status,402);terms=JSON.parse(atob(r.headers.get("PAYMENT-REQUIRED")));assert.equal(terms.resource.url,base+"/guard-check");assert.equal(terms.accepts[0].network,"eip155:84532");assert.equal(terms.accepts[0].amount,"1000");assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);
  }
  console.log("PASS three HTTP testnet challenges: 0.001 test USDC, no debit");
  assert.equal((await mcp("tools/list",{})).tools.some(t=>t.name===GUARD_TOOL),true);
@@ -67,7 +67,7 @@ try{
  console.log("PASS native MCP testnet challenge");
  // Deliberately invalid EIP-3009 authorization, never sign with a wallet.
  // An expired or forged guard assertion must fail before facilitator contact.
- const fake={x402Version:2,resource:{url:GUARD_URL},accepted:terms.accepts[0],payload:{authorization:{from:"0x"+"2".repeat(40),to:addr,nonce:"0x"+"3".repeat(64),value:"1000"},signature:"0x00"}};
+ const fake={x402Version:2,resource:{url:base+"/guard-check"},accepted:terms.accepts[0],payload:{authorization:{from:"0x"+"2".repeat(40),to:addr,nonce:"0x"+"3".repeat(64),value:"1000"},signature:"0x00"}};
  const headers={"PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(fake)).toString("base64")};
  const expired=await post("/guard-check",payment(true),headers);assert.equal(expired.status,422);assert.equal(expired.headers.get("PAYMENT-RESPONSE"),null);
  const tampered=payment(false);tampered.state.payload=envelope("budget",{...state,remainingUnits:"999"}).payload;
