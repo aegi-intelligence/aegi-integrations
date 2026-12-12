@@ -2,7 +2,7 @@
   "name": "aegi-stripe-sandbox",
   "main": "stripe-sandbox-worker.mjs",
   "compatibility_date": "2026-12-03",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "durable_objects": {
     "bindings": [
@@ -21,8 +21,9 @@
     }
   ],
   "vars": {
-    "AEGI_STRIPE_SANDBOX_ONLY": "0",
+    "AEGI_STRIPE_SANDBOX_ONLY": "1",
     "AEGI_ENABLE_MAINNET_SETTLEMENT": "0",
     "AEGI_ENABLE_MPP_MAINNET": "0"
-  }
+  },
+  "keep_vars": true
 }
