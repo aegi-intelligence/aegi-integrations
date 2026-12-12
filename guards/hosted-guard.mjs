@@ -23,7 +23,16 @@ function bytes(s,max){
 }
 export function guardEnabled(env){
  // Explicit pilot switch. Separate from existing production payment flags.
- return env?.AEGI_ENABLE_GUARD_PILOT==="1"&&typeof env.AEGI_GUARD_TRUST_KEYS==="string"&&env.AEGI_GUARD_TRUST_KEYS.length<=16000;
+ if(env?.AEGI_ENABLE_GUARD_PILOT!=="1"||typeof env.AEGI_GUARD_TRUST_KEYS!=="string"||env.AEGI_GUARD_TRUST_KEYS.length>16000)return false;
+ if(env.AEGI_GUARD_PREVIEW_ONLY==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0")return false;
+ // Public deterministic fixture keys are never eligible for live settlement.
+ try{
+  const keys=JSON.parse(env.AEGI_GUARD_TRUST_KEYS);
+  return Array.isArray(keys)&&keys.length>0&&keys.length<=32&&
+    keys.every(k=>k&&typeof k.keyId==="string"&&
+      (!k.keyId.startsWith("preview-fixture-")&&k.scope!=="public-testnet-fixture"||
+       env.AEGI_GUARD_PREVIEW_ONLY==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT==="0"));
+ }catch{return false;}
 }
 function exact(x,keys){return obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k))}
 export function guardInput(body){
