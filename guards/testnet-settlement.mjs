@@ -40,19 +40,21 @@ const post=(raw,headers={})=>fetch(url,{method:"POST",redirect:"error",headers:{
 const rpc=createPublicClient({chain:baseSepolia,transport:http("https://base-sepolia-rpc.publicnode.com",{retryCount:0,timeout:10000})});
 const [mode,file]=process.argv.slice(2);
 if(!["--inspect","--pay-once","--recover"].includes(mode)||mode!=="--inspect"&&!file)throw Error("Usage: node guards/testnet-settlement.mjs --inspect | --pay-once NEW_PRIVATE_FILE | --recover PRIVATE_FILE");
-async function report(r,expected){
+async function report(r,attempt){
  if(r.status!==200){console.log("No completed result. HTTP "+r.status+". Reconcile this attempt; do not sign another payment.");process.exitCode=2;return}
  const verdict=await r.json(),receipt=JSON.parse(Buffer.from(r.headers.get("PAYMENT-RESPONSE")??"","base64").toString("utf8"));
  assert.equal(receipt.success,true);assert.equal(receipt.network,network);assert.ok(hash(receipt.transaction));assert.ok(["PASS","FAIL"].includes(verdict.status));assert.equal(verdict.execution_authorized,false);
  const tx=receipt.transaction;
  console.log(JSON.stringify({testnet:true,status:verdict.status,transaction:tx,recovered:verdict.recovered===true,verification_id:verdict.verification_id}));
- if(expected)assert.equal(tx.toLowerCase(),expected.toLowerCase());
+ if(attempt.transaction)assert.equal(tx.toLowerCase(),attempt.transaction.toLowerCase());
  try{
   assert.equal(await rpc.getChainId(),84532);
   const rec=await rpc.getTransactionReceipt({hash:tx});
   assert.equal(rec.status,"success");
-  const logs=rec.logs.filter(l=>l.address.toLowerCase()===asset&&l.topics[0]==="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"&&l.topics.length===3&&l.topics[2].slice(-40).toLowerCase()===recipient.slice(2)&&BigInt(l.data)===1000n);
+  const logs=rec.logs.filter(l=>l.address.toLowerCase()===asset&&l.topics[0]==="0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"&&l.topics.length===3&&l.topics[1].slice(-40).toLowerCase()===attempt.payer.slice(2).toLowerCase()&&l.topics[2].slice(-40).toLowerCase()===recipient.slice(2)&&BigInt(l.data)===1000n);
   assert.equal(logs.length,1);
+  const used=rec.logs.filter(l=>l.address.toLowerCase()===asset&&l.topics[0]==="0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5"&&l.topics.length===3&&l.topics[1].slice(-40).toLowerCase()===attempt.payer.slice(2).toLowerCase()&&l.topics[2].toLowerCase()===attempt.nonce.toLowerCase());
+  assert.equal(used.length,1);
   const finalized=await rpc.getBlock({blockTag:"finalized"});
   assert.ok(finalized.number>=rec.blockNumber);
   assert.equal((await rpc.getBlock({blockNumber:rec.blockNumber})).hash,rec.blockHash);
@@ -61,9 +63,9 @@ async function report(r,expected){
 }
 if(mode==="--recover"){
  const a=JSON.parse(readFileSync(resolve(file),"utf8"));
- if(a.url!==url||!/^([0-9a-f]{64})$/.test(a.recoveryKey)||typeof a.raw!=="string")throw Error("Invalid recovery record");
+ if(a.url!==url||!/^([0-9a-f]{64})$/.test(a.recoveryKey)||typeof a.raw!=="string"||!hash(a.nonce)||!/^0x[0-9a-f]{40}$/i.test(a.payer))throw Error("Invalid recovery record");
  // Recovery has no payment signature and cannot initiate new settlement.
- await report(await post(a.raw,{"Idempotency-Key":a.recoveryKey}),a.transaction);
+ await report(await post(a.raw,{"Idempotency-Key":a.recoveryKey}),a);
 }else{
  const initial=JSON.stringify(body()),challenge=await post(initial);
  assert.equal(challenge.status,402);const terms=JSON.parse(Buffer.from(challenge.headers.get("PAYMENT-REQUIRED")??"","base64").toString("utf8"));
@@ -82,8 +84,9 @@ if(mode==="--recover"){
   const proof={x402Version:2,resource:terms.resource,accepted,payload:{authorization,signature}};
   const recoveryKey=randomBytes(32).toString("hex");
   // Exclusive file creation before transmission: no overwrite or blind retry.
-  writeFileSync(resolve(file),JSON.stringify({url,raw,recoveryKey,nonce:authorization.nonce,payer:account.address}),{flag:"wx",mode:0o600});
-  try{await report(await post(raw,{"Idempotency-Key":recoveryKey,"PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof)).toString("base64")}))}
+  const attempt={url,raw,recoveryKey,nonce:authorization.nonce,payer:account.address};
+  writeFileSync(resolve(file),JSON.stringify(attempt),{flag:"wx",mode:0o600});
+  try{await report(await post(raw,{"Idempotency-Key":recoveryKey,"PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof)).toString("base64")}),attempt)}
   catch{console.log("Outcome uncertain. Retain recovery file and use --recover only; do not create a new authorization.");process.exitCode=2}
  }
 }
