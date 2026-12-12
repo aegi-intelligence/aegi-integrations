@@ -1,3 +1,4 @@
+import { GUARD_PATH, guardEnabled } from "./guards/hosted-guard.mjs";
 import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab/merchant-discovery.mjs";
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
@@ -208,6 +209,7 @@ export default {async fetch(req,env){
  if(path==="/.well-known/agent-card.json"||path==="/.well-known/agent.json")return agentCard(req,env,path.endsWith("/agent.json"));
  if(path==="/a2a"||path==="/a2a/v0.3")return a2a(req,env,{verifyTransfer,validateJson},path==="/a2a/v0.3");
  if(path==="/validate-json-mpp")return workerMpp(req,env);
+ if(path===GUARD_PATH){if(!guardEnabled(env))return reply({error:"unknown route"},404);return verifyTransfer(req,env);}
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
  if(path==="/private")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
