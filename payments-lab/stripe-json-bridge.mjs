@@ -22,8 +22,11 @@ export function createSandboxJsonBridge({livemode,customerRef,tokenDigest,ledger
   let reservation;
   try{reservation=ledger.reserve(event);}catch{return reply(409,{error:"reservation conflict or unavailable"});}
   if(!reservation.created){
-   // Do not execute again. Full verdict recovery is a future requirement.
-   if(reservation.state==="completed")return reply(200,{status:"already_completed",verification_id:id,outcome_digest:reservation.outcomeDigest});
+   // Do not execute again; recover only a digest-verified stored verdict.
+   if(reservation.state==="completed"){
+    if(typeof reservation.resultJson!=="string"||await digest(reservation.resultJson)!==reservation.outcomeDigest)return reply(503,{error:"stored verdict unavailable"});
+    return reply(200,{status:"already_completed",verdict:JSON.parse(reservation.resultJson),verification_id:id,outcome_digest:reservation.outcomeDigest});
+   }
    return reply(409,{status:reservation.state,verification_id:id});
   }
   let verdict;
@@ -44,8 +47,9 @@ export function createSandboxJsonBridge({livemode,customerRef,tokenDigest,ledger
    ledger.finish(event,{state:"failed",outcomeDigest:await digest("invalid_input")});
    return route==="/verify-transfer"?reply(503,{error:"transfer verdict indeterminate"}):reply(400,{error:"invalid validation input"});
   }
-  const outcomeDigest=await digest(JSON.stringify(verdict));
-  ledger.finish(event,{state:"completed",outcomeDigest});
+  const resultJson=JSON.stringify(verdict);
+  const outcomeDigest=await digest(resultJson);
+  ledger.finish(event,{state:"completed",outcomeDigest,resultJson});
   return reply(200,{...verdict,verification_id:id,billing:"sandbox_only"});
  };
 }
