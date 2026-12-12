@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test mpp-challenge.test.mjs mpp-settlement-lab.test.mjs mpp-journal-bridge.test.mjs"
+    "test": "node --test mpp-challenge.test.mjs mpp-settlement-lab.test.mjs mpp-journal-bridge.test.mjs polygon-amoy-lab.test.mjs"
   },
   "dependencies": {
     "mppx": "0.22.10",
