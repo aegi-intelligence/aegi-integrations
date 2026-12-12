@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test mpp-challenge.test.mjs mpp-settlement-lab.test.mjs mpp-journal-bridge.test.mjs stripe-billing-lab.test.mjs stripe-usage-ledger.test.mjs stripe-json-bridge.test.mjs stripe-end-to-end.test.mjs stripe-preview-transport.test.mjs"
+    "test": "node --test mpp-challenge.test.mjs mpp-settlement-lab.test.mjs mpp-journal-bridge.test.mjs stripe-billing-lab.test.mjs stripe-usage-ledger.test.mjs stripe-json-bridge.test.mjs stripe-end-to-end.test.mjs stripe-preview-transport.test.mjs stripe-sandbox-http.test.mjs"
   },
   "dependencies": {
     "mppx": "0.22.10",
