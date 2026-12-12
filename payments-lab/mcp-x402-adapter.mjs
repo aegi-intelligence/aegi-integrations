@@ -1,20 +1,23 @@
 // x402 v2 MCP transport adapter. No wallet, signer or independent settlement path.
+import {GUARD_PATH,GUARD_TOOL,guardEnabled,guardInput} from "../guards/hosted-guard.mjs";
 const plain=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const textResult=(data,isError=false)=>({...(isError?{isError:true}:{}),structuredContent:data,content:[{type:"text",text:JSON.stringify(data)}]});
 const failure=(error,extra={})=>textResult({error,...extra},true);
 const bytes=s=>new TextEncoder().encode(s).length;
 const encode=value=>btoa(JSON.stringify(value).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));
 const hash=/^0x[0-9a-f]{64}$/i;
-export const paidToolNames=["validate_json_paid","verify_usdc_transfer_paid"];
-export function paidToolDefinitions(direct,transfer,mainnet=false){
+export const paidToolNames=["validate_json_paid","verify_usdc_transfer_paid",GUARD_TOOL];
+export function paidToolDefinitions(direct,transfer,mainnet=false,guardPilot=false){
  const price=mainnet?"0.01 USDC on Base Mainnet":"0.001 test USDC on Base Sepolia";
  return [
  {name:paidToolNames[0],description:"Execute deterministic JSON validation and return PASS or FAIL. Requires authorized native x402 payment of "+price+" per batch (1–10 records, up to 4096 bytes). No external HTTP call or Apify account required. Arguments: {\"records\":[{\"id\":\"example\"}],\"requiredFields\":[\"id\"]}.",inputSchema:direct.input_schema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
  {name:paidToolNames[1],description:"Verify a finalized native USDC transfer on Optimism. Requires authorized native x402 payment of "+price+" per verification; returns a verdict, not a transfer.",inputSchema:{...transfer.input_schema,additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}
+ ,...(guardPilot?[{name:GUARD_TOOL,description:"Pilot: advisory signed-input payment, execution or proof check. Requires authorized native x402 payment of "+price+". Never reserves budget or authorizes execution. Signed input keys must be onboarded by the operator.",inputSchema:{type:"object",required:["guard"],properties:{guard:{type:"string",enum:["payment","execution","proof"]},intent:{type:"object"},policy:{type:"object"},state:{type:"object"},expected:{type:"object"},evidence:{type:"object"}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}]:[])
  ];
 }
 export async function paidToolCall({req,env,name,args,meta,verifyTransfer,validateJson}){
- const direct=name===paidToolNames[0];
+ const direct=name===paidToolNames[0],guard=name===GUARD_TOOL;
+ if(guard&&!guardEnabled(env))return failure("unknown_paid_tool");
  if(!paidToolNames.includes(name))return failure("unknown_paid_tool");
  const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(req.headers.get("User-Agent")??"")?"self_declared_control":"unattributed";
  const proofPresent=plain(meta)&&Object.hasOwn(meta,"x402/payment");
@@ -47,7 +50,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
      return reject("required_fields_invalid","invalid_tool_arguments",{hint:"Provide 1–20 unique nonblank field names in requiredFields."});
    if(normalized){args={records,requiredFields};log("arguments_normalized");}
    if(!validateJson(args))return reject("validation_schema_invalid");
- }else if(Object.keys(args).length!==3||
+ }else if(guard){if(!guardInput(args))return reject("guard_arguments_invalid");}
+ else if(Object.keys(args).length!==3||
    typeof args.transaction!=="string"||!hash.test(args.transaction)||
    typeof args.recipient!=="string"||!/^0x[0-9a-f]{40}$/i.test(args.recipient)||
    typeof args.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(args.amount))
@@ -75,7 +79,7 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
  }
  // Shared journal, same operation route and unchanged proof. Never forward cookies,
  // ambient authorization, arbitrary idempotency keys, or caller-selected destination.
- const path=direct?"/validate-json":"/verify-transfer";
+ const path=guard?GUARD_PATH:direct?"/validate-json":"/verify-transfer";
  let response;
  try{response=await verifyTransfer(new Request(new URL(path,req.url),{method:"POST",headers,body:JSON.stringify(args)}),env,callId);}
  catch{log("indeterminate",{reason:"journal_unavailable"});return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
