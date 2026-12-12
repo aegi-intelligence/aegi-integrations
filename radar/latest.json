@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-11T19:41:16.543532+00:00",
+  "timestamp": "2026-12-12T07:50:49.259187+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 36,
+  "unique_signals": 23,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 26,
-      "last_7d": 25,
+      "sample_count_30d": 12,
+      "last_7d": 11,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 5,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,52 +34,16 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/amdmsz/byesu-mcp/issues/3",
-        "https://github.com/Norn-cloud/norn-oss/issues/414",
-        "https://github.com/pydantic/pydantic-ai/issues/17399",
-        "https://github.com/mengsig/aether/issues/552",
-        "https://github.com/sqltechhead/sqltechhead.github.io/issues/74"
+        "https://github.com/gmanldn/smoothcast/issues/6590",
+        "https://github.com/luongnv89/music-cli/issues/189",
+        "https://github.com/luongnv89/music-cli/issues/186",
+        "https://github.com/thalixlabs/thalix/issues/10",
+        "https://github.com/databrickslabs/ontos/issues/1909"
       ]
     },
     "record_integrity": {
       "sample_count_30d": 7,
       "last_7d": 7,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 5,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/PedroDnT/SILO-BZ/issues/1409",
-        "https://github.com/abedkilany/Ventio/issues/48",
-        "https://github.com/PedroDnT/SILO-BZ/issues/1411",
-        "https://github.com/AndrewDobbinsQA/playwright-automation/issues/36",
-        "https://github.com/affan80/Trinetra/issues/23"
-      ]
-    },
-    "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 3,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/leenusdarnal/ForgeKit/issues/2"
-      ]
-    },
-    "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -90,8 +54,42 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/ILayZ/QBT/issues/351",
-        "https://github.com/Harris-Miller/hoa/issues/665"
+        "https://github.com/Astra969/skills-integrate-mcp-with-copilot/issues/15",
+        "https://github.com/ruvnet/ruflo/issues/5371",
+        "https://github.com/JesseVahlfors/Portfolio_project/issues/35",
+        "https://github.com/ttchang1127/ttc-stock/issues/180",
+        "https://github.com/landrumc16/College-Football-Analytics/issues/200"
+      ]
+    },
+    "workflow_reliability": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
+    },
+    "service_discovery": {
+      "sample_count_30d": 4,
+      "last_7d": 4,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 1,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/DecapodLabs/decapodlabs.github.io/issues/201",
+        "https://github.com/becksclair/sky-cua/issues/65",
+        "https://github.com/x-metheus/metheus/issues/356",
+        "https://github.com/martinappberg/chimaera/issues/601"
       ]
     }
   },
