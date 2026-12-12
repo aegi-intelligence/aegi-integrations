@@ -2,6 +2,7 @@ import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
 import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
+import { stripeCheckoutOffer, stripeCheckoutDiscovery } from "./payments-lab/stripe-checkout-discovery.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson } from "./x402-worker.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
@@ -168,14 +169,15 @@ async function handle(req,env={}){
  const file=path==="/market-data"?"market-latest.json":"multimarket-latest.json";
  try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/"+file,{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.timestamp)return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
  }
+ if(path==="/stripe-checkout")return stripeCheckoutDiscovery(req,env);
  if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply({...paidExecution,direct_x402:directValidation});}
  if(path==="/mcp")return mcp(req,env);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
- if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
+ if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",...(stripeCheckoutOffer(env)?{stripe_checkout:"GET /stripe-checkout"}:{}),...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
  if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
  if(path==="/.well-known/x402")return merchantManifest(req,env);
  if(req.method==="GET"&&path==="/llms.txt")return merchantGuide(env);
- if(req.method==="GET"&&path==="/catalog")return reply({services:describeServices(env)});
+ if(req.method==="GET"&&path==="/catalog"){const offer=stripeCheckoutOffer(env);return reply({services:describeServices(env),...(offer?{commercial_offers:[offer]}:{})});}
  if(path==="/register")return reply({error:"registration not enabled"},403);
  if(req.method!=="POST"||!["/discover","/match"].includes(path))return reply({error:"unknown route"},404);
  try{
@@ -211,7 +213,7 @@ export default {async fetch(req,env){
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
  if(path==="/private")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
- const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
+ const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute","/stripe-checkout"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
  method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return response;

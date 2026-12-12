@@ -1,3 +1,4 @@
+import { stripeCheckoutOffer } from "./stripe-checkout-discovery.mjs";
 // Merchant discovery only. No signing, payment execution or new payment requirements.
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 export function merchantEnabled(env={}){
@@ -32,6 +33,7 @@ doc.info.contact = {
   op.responses["402"].headers={"PAYMENT-REQUIRED":{description:"Base64 encoded x402 V2 payment requirements",schema:{type:"string"}}};
   op.responses["200"].headers={"PAYMENT-RESPONSE":{description:"Base64 encoded settlement receipt",schema:{type:"string"}}};
  }
+ if(stripeCheckoutOffer(env)) doc.paths["/stripe-checkout"]={get:{operationId:"discoverStripeCheckout",summary:"Discover the hosted Stripe purchase link for Workflow Guard",security:[],responses:{"200":{description:"Descriptive offer; buyer must authorize payment at Stripe"},"503":{description:"Checkout unavailable"}}}};
  return doc;
 }
 export function merchantManifest(req,env){
@@ -53,5 +55,6 @@ export function merchantGuide(env){
  "Use the official x402 payment client, read the settlement receipt, and stop on ambiguous settlement instead of signing a second payment.",
  "A PASS verdict is not a guarantee of factual accuracy, regulatory compliance, or full business validity."
  ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.";
- return new Response(guide,{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ const stripeOffer=stripeCheckoutOffer(env);
+ return new Response(guide+(stripeOffer?"\n\n## Optional card checkout — Workflow Guard\nDiscover the separately licensed downloadable toolkit: "+origin+"/stripe-checkout . Review final price, tax, license and delivery before human approval. This is not a paid API or automatic payment.":""),{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
