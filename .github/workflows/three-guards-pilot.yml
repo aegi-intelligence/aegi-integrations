@@ -15,3 +15,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --test guards/*.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node guards/qualify-worker.mjs
