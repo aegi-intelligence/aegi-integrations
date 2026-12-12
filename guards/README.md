@@ -19,12 +19,16 @@ Each check returns PASS, FAIL or INCOMPLETE with a stable reason and execution_a
 
 ## Run tests
 ```sh
-node --test guards/three-guards.test.mjs
+node --test guards/*.test.mjs
 ```
 
 ## Production gates (not delivered in this pilot)
 - Authenticated tenant-specific policy/evidence adapters; canonicalization and digest verification.
-- Atomic budget reservation and replay ledger, including concurrent and uncertain settlements; secure persistence and recovery.
+- Production-grade durable storage integration, trusted settlement adapters and recovery; the local SQLite pilot below does not fulfill these production gates.
 - Route-specific x402/MCP contract, authorization boundary, price validation, public discovery only after end-to-end tests. No price change proposed (reference 0.01 USDC per hosted verification); actual pricing and routes not activated.
 - Independent test purchase with consent, verification of receipt, external workflow integration and repeat usage.
 - Load tests, privacy review, fail-closed regression and rollback. No automatic charge.
+
+## Local persistent reservation pilot
+
+Node 22.13+ (node:sqlite). The isolated ReservationLedger binds a fixed versioned payment command, atomically debits a preconfigured local budget and records a unique tenant/operation ID under BEGIN IMMEDIATE. It rechecks current trusted policies at claim time, retains uncertain holds after restart and reconciles only with host-authenticated final evidence. No automatic release on timeout, no reset, no top-up, no external wallet call. All outputs have execution_authorized:false. A claim is bookkeeping, not authorization or proof of transfer. The host must enforce a trusted clock, current policy and revocation, actual immutable command correspondence, exclusive use of the ledger, and an authenticated receipt adapter. The local pilot is not a Cloudflare binding and does not authenticate any external proof. Unresolved holds require operator reconciliation; no automatic recovery of failed or zero-charge operations is implemented. No real payment may be triggered by these examples. Production must separately address shared budgets across replicas, wallet state and atomic handoff, authenticated policy/receipt sources, and provider idempotency.
