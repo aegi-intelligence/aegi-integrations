@@ -145,3 +145,32 @@ jobs:
           console.log('MCP normalization and rejection smoke PASS');
 
           JS
+      - name: Qualify isolated Stripe sandbox Worker locally (no Stripe calls or live network)
+        run: |
+          set -eu
+          npx --no-install wrangler deploy --config payments-lab/wrangler.stripe-sandbox.jsonc --dry-run --outdir /tmp/aegi-stripe-sandbox-build
+          token=synthetic-local-pilot-token-1234567890
+          digest=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
+          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.jsonc --local --ip 127.0.0.1 --port 8790 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox > /tmp/aegi-stripe-local.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-stripe-local.log' EXIT
+          for i in $(seq 1 45); do
+            if curl -s -o /dev/null http://127.0.0.1:8790/; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:8790';
+          const path='/sandbox/stripe/validate-json';
+          const headers={Authorization:'Bearer synthetic-local-pilot-token-1234567890','Content-Type':'application/json','Idempotency-Key':'a'.repeat(64)};
+          const body=JSON.stringify({records:[{id:'offline'}],requiredFields:['id']});
+          const post=(path,h=headers,b=body)=>fetch(base+path,{method:'POST',headers:h,body:b,signal:AbortSignal.timeout(10000)});
+          assert.equal((await post('/validate-json')).status,404);
+          assert.equal((await post(path,{...headers,Authorization:'Bearer '+'z'.repeat(40)})).status,401);
+          assert.equal((await post(path,{...headers,'PAYMENT-SIGNATURE':'synthetic'})).status,400);
+          const first=await post(path);assert.equal(first.status,200);const original=await first.json();assert.equal(original.status,'PASS');
+          const replay=await post(path);assert.equal(replay.status,200);const recovered=await replay.json();assert.equal(recovered.status,'already_completed');assert.equal(recovered.verdict.status,'PASS');assert.equal(recovered.verification_id,original.verification_id);
+          assert.equal((await post(path,headers,JSON.stringify({records:[{}],requiredFields:['id']}))).status,409);
+          assert.equal((await post('/sandbox/stripe/preview?month=2026-12')).status,401);
+          console.log('Isolated Stripe sandbox Worker HTTP, durable ledger, replay and admin protection PASS');
+          JS
