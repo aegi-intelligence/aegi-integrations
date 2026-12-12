@@ -461,6 +461,12 @@ export class AegiPaymentJournal extends DurableObject {
     const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
     const firstBlock = await rpc("eth_blockNumber", [], paymentRpc);
     if (!/^0x[0-9a-f]+$/i.test(firstBlock ?? "")) throw new Error("Missing Base Sepolia block");
+    if(guard){
+      const checkedAtMs=Date.now();
+      const fresh=await evaluateHostedGuard(body,this.guardEnv,checkedAtMs);
+      if(!["PASS","FAIL"].includes(fresh.status))return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});
+      result={...fresh,evaluated_at_ms:checkedAtMs};
+    }
     const reserved = this.sql.exec(
       "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
       id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock,
