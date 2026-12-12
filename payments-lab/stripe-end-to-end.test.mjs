@@ -17,7 +17,7 @@ const transfer={transaction:tx,recipient,amount:"1000000"};
 const receipt={transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef","0x"+"0".repeat(64),"0x"+recipient.slice(2).padStart(64,"0")],data:"0xf4240",logIndex:"0x0"}]};
 test("actual JSON and transfer engines to ledger to invoice preview, with synthetic RPC",async t=>{
  const db=new DatabaseSync(":memory:");t.after(()=>db.close());
- const ledger=new SandboxUsageLedger({exec(sql,...args){const s=db.prepare(sql);const rows=/^SELECT\b|\bRETURNING\b/i.test(sql.trim())?s.all(...args):(s.run(...args),[]);return{toArray:()=>rows};}});
+ const ledger=new SandboxUsageLedger({exec(sql,...args){const s=db.prepare(sql);const rows=/^(SELECT|PRAGMA)\b|\bRETURNING\b/i.test(sql.trim())?s.all(...args):(s.run(...args),[]);return{toArray:()=>rows};}});
  let rpcCalls=0,mode="confirmed";
  t.mock.method(globalThis,"fetch",async(url,options)=>{
   assert.equal(url,"https://mainnet.optimism.io");rpcCalls++;
@@ -35,12 +35,12 @@ test("actual JSON and transfer engines to ledger to invoice preview, with synthe
  const req=(key,body,patch={})=>({token,key:key.repeat(64),raw:JSON.stringify(body),channel:"stripe",paymentProofPresent:false,...patch});
  const j=req("a",{records:[{id:"a"}],requiredFields:["id"]});
  assert.equal((await json(j)).body.status,"PASS");
- assert.equal((await json(j)).body.status,"already_completed");
+ const replay=await json(j);assert.equal(replay.body.status,"already_completed");assert.equal(replay.body.verdict.status,"PASS");
  assert.equal((await json(req("b",{records:[{}],requiredFields:["id"]}))).body.status,"FAIL");
  const v=req("c",transfer);
  assert.equal((await verify(v)).body.status,"confirmed");
  assert.equal(rpcCalls,4);
- assert.equal((await verify(v)).body.status,"already_completed");assert.equal(rpcCalls,4);
+ const transferReplay=await verify(v);assert.equal(transferReplay.body.status,"already_completed");assert.equal(transferReplay.body.verdict.status,"confirmed");assert.equal(rpcCalls,4);
  assert.equal((await verify(req("a",transfer))).status,409);assert.equal(rpcCalls,4);
  mode="mismatch";assert.equal((await verify(req("d",transfer))).body.status,"mismatch");
  mode="pending";assert.equal((await verify(req("e",transfer))).status,503);
