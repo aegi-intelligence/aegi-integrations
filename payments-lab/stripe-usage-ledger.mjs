@@ -17,8 +17,9 @@ function bound(row,e){
  return row;
 }
 export class SandboxUsageLedger {
- constructor(sql){
-  this.sql=sql;
+ constructor(sql,maxPerPeriod=100000){
+  if(!Number.isSafeInteger(maxPerPeriod)||maxPerPeriod<1||maxPerPeriod>100000)throw Error("invalid sandbox limit");
+  this.sql=sql;this.maxPerPeriod=maxPerPeriod;
   sql.exec(`CREATE TABLE IF NOT EXISTS stripe_sandbox_usage (
     id TEXT PRIMARY KEY NOT NULL, customer_ref TEXT NOT NULL, month TEXT NOT NULL,
     route TEXT NOT NULL CHECK(route IN ('/validate-json','/verify-transfer')),
@@ -37,8 +38,8 @@ export class SandboxUsageLedger {
  reserve(e){
   validate(e);
   const inserted=this.sql.exec(`INSERT INTO stripe_sandbox_usage(id,customer_ref,month,route,input_digest,state)
-  VALUES(?,?,?,?,?,'reserved') ON CONFLICT(id) DO NOTHING RETURNING id`,
-  e.id,e.customerRef,e.month,e.route,e.inputDigest).toArray();
+  SELECT ?,?,?,?,?,'reserved' WHERE (SELECT count(*) FROM stripe_sandbox_usage WHERE customer_ref=? AND month=?)<? ON CONFLICT(id) DO NOTHING RETURNING id`,
+  e.id,e.customerRef,e.month,e.route,e.inputDigest,e.customerRef,e.month,this.maxPerPeriod).toArray();
   const row=bound(this.get(e.id),e);
   return {created:inserted.length===1,state:row.state,outcomeDigest:row.outcome_digest,resultJson:row.result_json};
  }
