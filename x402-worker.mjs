@@ -225,7 +225,7 @@ export function qualifyBuyer(request, stage = "", network = "") {
   const identity = bot?.signedAgent === true ? "cloudflare_signed_agent" :
     bot?.verifiedBot === true ? "cloudflare_verified_bot" : "unknown";
   const declared = (request.headers.get("AEGI-Payment-Protocol") || "").trim().toLowerCase();
-  const proofPresent = ["/verify-transfer",directPath].includes(new URL(request.url).pathname) &&
+  const proofPresent = ["/verify-transfer",directPath,GUARD_PATH].includes(new URL(request.url).pathname) &&
     Boolean(request.headers.get("PAYMENT-SIGNATURE"));
   const signal = proofPresent ? "x402_proof_present_unverified" :
     declared === "x402" ? "x402_self_declared" :
