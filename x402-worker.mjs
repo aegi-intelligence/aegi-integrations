@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { GUARD_PATH, GUARD_URL, GUARD_DESCRIPTION, guardEnabled, guardInput, evaluateHostedGuard } from "./guards/hosted-guard.mjs";
+import { GUARD_PATH, GUARD_URL, GUARD_MCP_RESOURCE, GUARD_DESCRIPTION, guardEnabled, guardInput, evaluateHostedGuard } from "./guards/hosted-guard.mjs";
 
 const testPayment = {
   network: "eip155:84532", asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
@@ -437,7 +437,7 @@ export class AegiPaymentJournal extends DurableObject {
       || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge(); }
 
-    if(guard&&proof.resource!=null&&proof.resource.url!==GUARD_URL){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
+    if(guard&&proof.resource!=null&&![GUARD_URL,GUARD_MCP_RESOURCE].includes(proof.resource.url)){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
     // Guard pilot checks are evaluated before any settlement; invalid or stale
     // authenticated inputs are never billed. Recovery above does not re-evaluate.
     const guardResult=guard?await evaluateHostedGuard(body,this.guardEnv):null;
