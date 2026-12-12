@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync,readFileSync,statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {createOperatorKeys,signOperatorAssertion} from "./operator-onboarding.mjs";
+import {evaluateHostedGuard} from "./hosted-guard.mjs";
+test("operator generates separate keys, never overwrites, shares public keys only",async t=>{
+ const dir=mkdtempSync(join(tmpdir(),"aegi-operator-"));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const target=join(dir,"keys"),scope="test-operator",keys=createOperatorKeys(target,scope),now=1000;
+ assert.equal(keys.length,4);assert.equal(new Set(keys.map(k=>k.rawPublicKey)).size,4);
+ assert.ok(!readFileSync(join(target,"public-keys.json"),"utf8").includes("PRIVATE KEY"));
+ if(process.platform!=="win32")assert.equal(statSync(join(target,"mandate.pem")).mode&0o777,0o600);
+ assert.throws(()=>createOperatorKeys(target,scope));
+ assert.throws(()=>createOperatorKeys(join(dir,"fixture"),"public-testnet-fixture"));
+ const intent={scope,operationId:"one",network:"eip155:8453",asset:"USDC",beneficiary:"merchant-1",amountUnits:"60",maxFeeUnits:"10",action:"pay.invoice",target:"invoice-1"};
+ const intentDigest="sha256:"+createHash("sha256").update(JSON.stringify(["aegi.command.v1",...Object.values(intent)])).digest("hex");
+ const b={scope,operationId:"one",intentDigest};
+ const policy=signOperatorAssertion(target,"mandate",{...b,network:intent.network,asset:intent.asset,beneficiary:intent.beneficiary,maxTotalUnits:"70",action:intent.action,target:intent.target},now);
+ const state=signOperatorAssertion(target,"budget",{...b,network:intent.network,asset:intent.asset,remainingUnits:"100",operationStatus:"new"},now);
+ const env={AEGI_ENABLE_GUARD_PILOT:"1",AEGI_GUARD_TRUST_KEYS:JSON.stringify(keys)};
+ assert.equal((await evaluateHostedGuard({guard:"payment",intent,policy,state},env,now)).status,"PASS");
+ assert.notEqual((await evaluateHostedGuard({guard:"payment",intent,policy,state},env,now+30000)).status,"PASS");
+ assert.throws(()=>signOperatorAssertion(target,"mandate",{scope:"different"},now));
+ assert.throws(()=>signOperatorAssertion(target,"mandate",b,now,60001));
+});
