@@ -6,7 +6,7 @@ import { Buffer } from "node:buffer";
 // Execute the actual HTTP wrapper offline; the journal binding is a strict fake.
 // No wallet, RPC, facilitator, secrets or live network are used.
 const original = await readFile(new URL("../x402-worker.mjs", import.meta.url), "utf8");
-const source = original.replace('import { DurableObject } from "cloudflare:workers";', 'class DurableObject {}');
+const source = original.replace('import { DurableObject } from "cloudflare:workers";', 'class DurableObject {}').replace('"./guards/hosted-guard.mjs"', JSON.stringify(new URL("../guards/hosted-guard.mjs", import.meta.url).href));
 assert.notEqual(source, original, "Cloudflare import must be replaced for Node");
 const { verifyTransfer, safeFacilitatorReason } = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const base = "https://aegi-integrations.malglaivecyril.workers.dev";
