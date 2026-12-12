@@ -1,0 +1,42 @@
+// Internal sandbox bridge: no public Worker route, Stripe API or payment execution.
+// Configuration (including customer binding and authorization) is server-owned.
+const hex=/^[0-9a-f]{64}$/;
+const ref=/^[A-Za-z0-9_-]{1,128}$/;
+const encoder=new TextEncoder();
+const digest=async text=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(text))),b=>b.toString(16).padStart(2,"0")).join("");
+function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+const reply=(status,body)=>({status,body});
+export function createSandboxJsonBridge({livemode,customerRef,tokenDigest,ledger,validateJson,clock=()=>new Date()}){
+ if(livemode!==false||!ref.test(customerRef??"")||!hex.test(tokenDigest??"")||!ledger||typeof validateJson!=="function")throw Error("invalid sandbox configuration");
+ return async function execute({token,key,raw,channel,paymentProofPresent}={}){
+  if(typeof token!=="string"||token.length>256||!equal(await digest(token),tokenDigest))return reply(401,{error:"unauthorized"});
+  if(channel!=="stripe"||paymentProofPresent!==false)return reply(400,{error:"exclusive sandbox Stripe channel required"});
+  if(typeof key!=="string"||!hex.test(key)||typeof raw!=="string")return reply(400,{error:"invalid request"});
+  if(encoder.encode(raw).length>4096)return reply(413,{error:"body too large"});
+  let input;
+  try{input=JSON.parse(raw);}catch{return reply(400,{error:"invalid JSON"});}
+  const id=await digest(JSON.stringify(["aegi-stripe-sandbox-v1",customerRef,key]));
+  const inputDigest=await digest(JSON.stringify([id,raw]));
+  const previous=ledger.get(id);
+  const event={id,inputDigest,customerRef,month:previous?.month??clock().toISOString().slice(0,7),route:"/validate-json",billingChannel:"stripe",livemode:false};
+  let reservation;
+  try{reservation=ledger.reserve(event);}catch{return reply(409,{error:"reservation conflict or unavailable"});}
+  if(!reservation.created){
+   // Do not execute again. Full verdict recovery is a future requirement.
+   if(reservation.state==="completed")return reply(200,{status:"already_completed",verification_id:id,outcome_digest:reservation.outcomeDigest});
+   return reply(409,{status:reservation.state,verification_id:id});
+  }
+  let verdict;
+  try{verdict=await validateJson(input);}catch{
+   ledger.finish(event,{state:"failed",outcomeDigest:await digest("internal_failure")});
+   return reply(503,{error:"validation unavailable"});
+  }
+  if(!verdict||!["PASS","FAIL"].includes(verdict.status)){
+   ledger.finish(event,{state:"failed",outcomeDigest:await digest("invalid_input")});
+   return reply(400,{error:"invalid validation input"});
+  }
+  const outcomeDigest=await digest(JSON.stringify(verdict));
+  ledger.finish(event,{state:"completed",outcomeDigest});
+  return reply(200,{...verdict,verification_id:id,billing:"sandbox_only"});
+ };
+}
