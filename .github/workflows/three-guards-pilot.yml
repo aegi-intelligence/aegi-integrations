@@ -1,0 +1,17 @@
+name: Three guards pilot tests
+on:
+  pull_request:
+    paths:
+      - 'guards/**'
+      - '.github/workflows/three-guards-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test guards/three-guards.test.mjs
