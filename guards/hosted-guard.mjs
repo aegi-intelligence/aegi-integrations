@@ -4,6 +4,8 @@ import {paymentGuard,executionGuard,proofGuard} from "./three-guards.mjs";
 // Trust configuration is operator-provisioned and scoped. Never accept a key
 // from the request. Each assertion is signed over its exact payload bytes.
 export const GUARD_PATH="/guard-check";
+export const GUARD_TOOL="check_guard_paid";
+export const GUARD_MCP_RESOURCE="mcp://tool/"+GUARD_TOOL;
 export const GUARD_URL="https://aegi-integrations.malglaivecyril.workers.dev"+GUARD_PATH;
 export const GUARD_DESCRIPTION="Authenticated advisory payment, execution or proof check against operator-pinned signed inputs; does not reserve budgets, authorize or execute operations. Price 0.01 USDC on Base when enabled.";
 const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
