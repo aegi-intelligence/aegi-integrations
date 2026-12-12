@@ -7,7 +7,7 @@ import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
 const original=await readFile(new URL("../x402-worker.mjs",import.meta.url),"utf8");
-const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {}').replace("async function verdict([","export async function verdict([");
+const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {}');
 assert.notEqual(source,original);
 const {validateJson,verdict}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const token="synthetic-local-test-token-not-a-secret";
