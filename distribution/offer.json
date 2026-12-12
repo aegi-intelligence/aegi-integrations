@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "prepared": "2026-12-12",
+  "provider": "AEGI Intelligence",
+  "tagline": "Validate before you execute.",
+  "contact": "https://github.com/aegi-intelligence/aegi-integrations/issues",
+  "homepage": "https://github.com/aegi-intelligence/aegi-integrations",
+  "discovery": {
+    "openapi": "https://aegi-integrations.malglaivecyril.workers.dev/openapi.json",
+    "mcp": "https://aegi-integrations.malglaivecyril.workers.dev/mcp",
+    "agent_card": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json",
+    "guide": "https://aegi-integrations.malglaivecyril.workers.dev/llms.txt"
+  },
+  "services": [
+    {
+      "name": "JSON batch integrity gate",
+      "method": "POST",
+      "url": "https://aegi-integrations.malglaivecyril.workers.dev/validate-json",
+      "price": {
+        "amount": "0.01",
+        "currency": "USDC",
+        "network": "eip155:8453",
+        "protocol": "x402",
+        "version": 2
+      },
+      "input": {
+        "records": [
+          {
+            "id": "sample-1"
+          },
+          {
+            "id": "sample-2"
+          }
+        ],
+        "requiredFields": [
+          "id"
+        ]
+      },
+      "scope": "1–10 JSON objects, up to 20 required top-level fields, maximum 4096 bytes; missing, null, blank required fields and duplicate nonempty string or safe integer IDs."
+    },
+    {
+      "name": "Finalized Optimism USDC transfer verification",
+      "method": "POST",
+      "url": "https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
+      "price": {
+        "amount": "0.01",
+        "currency": "USDC",
+        "network": "eip155:8453",
+        "protocol": "x402",
+        "version": 2
+      },
+      "input": {
+        "transaction": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "recipient": "0x2222222222222222222222222222222222222222",
+        "amount": "1000000"
+      },
+      "scope": "Verify transaction hash, recipient and exact amount for a finalized native USDC transfer on Optimism. Sample identifiers are synthetic and not proof of a real transfer."
+    }
+  ],
+  "localizations": {
+    "en": "Deterministic pre-execution checks for AI agents and automated workflows: missing required JSON fields, duplicate IDs and finalized Optimism USDC transfers.",
+    "ja": "AIエージェントと自動化ワークフローの実行前検証。JSON必須項目の欠落、IDの重複、Optimism上の確定済みUSDC送金を確認します。",
+    "ko": "AI 에이전트와 자동화 워크플로를 위한 실행 전 검증. JSON 필수 필드 누락, ID 중복, Optimism에서 확정된 USDC 전송을 확인합니다.",
+    "zh_CN": "面向 AI 智能体与自动化工作流的执行前校验：检查 JSON 必填字段缺失、重复 ID，以及 Optimism 上已最终确认的 USDC 转账。",
+    "fr": "Contrôles déterministes avant exécution pour les agents IA et les workflows automatisés : champs JSON obligatoires manquants, identifiants en double et transferts USDC finalisés sur Optimism."
+  },
+  "constraints": [
+    "Discovery is free; verification requires separately authorized payment.",
+    "No automatic execution or spending by this listing.",
+    "A PASS is limited to documented checks; not proof of data truth, fraud prevention or regulatory compliance.",
+    "Base mainnet is the currently documented payment network. Other networks are not advertised as live."
+  ]
+}
