@@ -42,8 +42,12 @@ export function x402Manifest(request, env) {
 }
 
 const directPath = "/validate-json";
-function guardChallenge(payment) {
-  const details={x402Version:2,error:"Payment required",resource:{url:GUARD_URL,description:GUARD_DESCRIPTION,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
+function guardResource(payment,request) {
+  return payment.network==="eip155:8453"?GUARD_URL:new URL(GUARD_PATH,request.url).href;
+}
+function guardChallenge(payment,request) {
+  const description=payment.network==="eip155:8453"?GUARD_DESCRIPTION:"TESTNET ONLY: synthetic advisory Guard check; 0.001 test USDC. No real USDC payment or execution authority.";
+  const details={x402Version:2,error:"Payment required",resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
@@ -313,7 +317,7 @@ function verifyTransferInner(request, env) {
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
-    return guard?guardChallenge(payment):direct?directChallenge(payment):paymentChallenge(payment);
+    return guard?guardChallenge(payment,request):direct?directChallenge(payment):paymentChallenge(payment);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -370,7 +374,7 @@ export class AegiPaymentJournal extends DurableObject {
     const path=new URL(request.url).pathname;
     const direct = path===directPath, guard=path===GUARD_PATH;
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
-    const challenge = () => guard?guardChallenge(this.payment):direct?directChallenge(this.payment):paymentChallenge(this.payment);
+    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment):paymentChallenge(this.payment);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -437,7 +441,7 @@ export class AegiPaymentJournal extends DurableObject {
       || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge(); }
 
-    if(guard&&proof.resource!=null&&![GUARD_URL,GUARD_MCP_RESOURCE].includes(proof.resource.url)){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
+    if(guard&&proof.resource!=null&&![guardResource(this.payment,request),GUARD_MCP_RESOURCE].includes(proof.resource.url)){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
     // Guard pilot checks are evaluated before any settlement; invalid or stale
     // authenticated inputs are never billed. Recovery above does not re-evaluate.
     const guardResult=guard?await evaluateHostedGuard(body,this.guardEnv):null;
