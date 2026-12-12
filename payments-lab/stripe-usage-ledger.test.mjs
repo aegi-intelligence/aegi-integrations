@@ -6,11 +6,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
-function make(db){
+function make(db,maxPerPeriod){
  return new SandboxUsageLedger({exec(sql,...args){
   const stmt=db.prepare(sql); const rows=/^(SELECT|PRAGMA)\b|\bRETURNING\b/i.test(sql.trim())?stmt.all(...args):(stmt.run(...args),[]);
   return {toArray:()=>rows};
- }});
+ }},maxPerPeriod);
 }
 const event=(id="a",patch={})=>({id:id.repeat(64),inputDigest:"b".repeat(64),customerRef:"demo",month:"2026-12",route:"/validate-json",billingChannel:"stripe",livemode:false,...patch});
 const outcome=(state="completed",digest="c")=>({state,outcomeDigest:digest.repeat(64)});
@@ -54,3 +54,5 @@ test("reservation and terminal state survive database reopen",()=>{
  db=new DatabaseSync(file);l=make(db);assert.equal(l.reserve(e).state,"completed");assert.equal(l.completedEvents(period).length,1);
  }finally{if(db)db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test("reservation cap is fail closed and allows existing retries",()=>{const db=new DatabaseSync(":memory:");try{const l=make(db,1);const e=event();l.reserve(e);assert.throws(()=>l.reserve(event("d")));assert.equal(l.reserve(e).created,false);assert.equal(l.reserve(event("e",{month:"2027-01"})).created,true);}finally{db.close();}});
