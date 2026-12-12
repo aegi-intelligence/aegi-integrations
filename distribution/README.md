@@ -26,3 +26,14 @@ Initial targets: Singapore fintech and automation, Japanese and Korean workflow 
 Track: prepared → submitted → indexed → successful external integration → independently paid use → repeat paid use. Require evidence per step. Distinguish controlled probes and marketplace validation settlements from customers. Compare revenue net of fees, failed payments, latency and error rates. Do not infer geographical identity from IP or log counts. Preserve Base pricing (0.01 USDC) and keep Omega's observation pilot separate.
 
 Sources checked 2026-12-12: https://help.circle.com/support/en/circle-agent-stack-overview?id=kb_article_view&sysparm_article=KB0011122 ; https://apyhub.com/become-a-provider ; https://marketplace.apilayer.com/docs/article/provider-faq ; https://www.dify.ai/legal/marketplace-agreement ; https://lobehub.com/publish-mcp/skill.md .
+
+
+## Distribution evidence checkpoint — 2026-12-12
+Independent directory pages found during public search (indexing, not commercial adoption):
+- https://serverdex.io/server/io-github-aegi-intelligence-json-validation-data-integrity
+- https://mcpfield.com/en/servers/aegi-intelligence-aegi-discovery
+- https://latlas.dev/mcp/io.github.aegi-intelligence/aegi-discovery
+- https://fastdrop.dev/p/aegi-discovery
+- https://toolpulse.avanciq.com/servers/p/2/
+
+Some directories expose older registry entries. Check current manifest/version and update existing entries rather than create duplicates. Apify actor metadata returned 1 total user and 0 monthly users; these counters are not paid-user or revenue evidence. Circle's official listing guide (https://developers.circle.com/agent-stack/agent-marketplace/get-listed) confirms manual intake and approval; seller score is not approval. Circle form and PayAPI provider detail were not accessible through the read-only web retrieval; second paid route and current wallet receipts remain unverified. Next commercial milestone: ten independent paid direct API calls (0.10 USDC gross), excluding owner tests and marketplace verification payments. No external submissions made during this checkpoint.
