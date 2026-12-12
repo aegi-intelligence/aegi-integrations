@@ -17,3 +17,13 @@ jobs:
       - run: node --test guards/*.test.mjs
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: node guards/qualify-worker.mjs
+  remote-preview:
+    if: github.event.pull_request.head.ref == 'feat/three-guard-preflight-pilot' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node guards/qualify-remote-preview.mjs
