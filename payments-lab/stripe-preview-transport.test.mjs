@@ -7,7 +7,7 @@ const invoice={id:"upcoming_synthetic",object:"invoice",livemode:false,status:"d
 test("test-only transport sends and reconciles usage",async()=>{
  const result=await previewSandboxStripe({...cfg,transport:async(url,request)=>{
  assert.equal(url,"https://api.stripe.com/v1/invoices/create_preview");
- assert.equal(request.redirect,"error");assert.equal(request.body.get("invoice_items[0][quantity]"),"2");
+ assert.equal(request.redirect,"manual");assert.equal(request.body.get("invoice_items[0][quantity]"),"2");
  assert.equal(request.body.get("automatic_tax[enabled]"),"false");
  return Response.json(invoice);
  }});
@@ -18,4 +18,9 @@ test("reject live key or configuration before network",async()=>{
 });
 test("reject inconsistent or paid response",async()=>{
  for(const patch of [{livemode:true},{total:3},{amount_paid:2},{customer:"cus_other"},{attempted:true},{lines:{has_more:false,data:[]}}])await assert.rejects(previewSandboxStripe({...cfg,transport:async()=>Response.json({...invoice,...patch})}));
+});
+
+test("redirects and HTTP failures are rejected without exposing response body",async()=>{
+ for(const code of [302,401,403,400])await assert.rejects(previewSandboxStripe({...cfg,transport:async()=>new Response("synthetic private data",{status:code,headers:{Location:"https://example.invalid"}})}),e=>e.code==="stripe_http_rejected"&&e.httpStatus===code&&!e.message.includes("private"));
+ await assert.rejects(previewSandboxStripe({...cfg,transport:async()=>{throw Error("synthetic secret");}}),e=>e.code==="stripe_transport_failed"&&!e.message.includes("secret"));
 });
