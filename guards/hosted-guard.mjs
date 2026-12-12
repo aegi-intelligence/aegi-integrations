@@ -15,6 +15,7 @@ const b64=x=>typeof x==="string"&&/^[A-Za-z0-9_-]+$/.test(x);
 const kinds={payment:["intent","policy","state"],execution:["intent","policy"],proof:["expected","evidence"]};
 const purposes={policy:"mandate",state:"budget",expected:"expectation",evidence:"receipt"};
 const fail=reason=>({status:"INCOMPLETE",reason,execution_authorized:false});
+const publicFixtureKeys=new Set(["xoQRxDdfYJvFkqhaotZd5HqUKxZDeYcf5u1G7l2j5k0","cYvPvNuCGLgUjmWlh30yk3GxyJDHNRqt7AeolwaoeKc","83maHQrInIRnHHi07R7OKO_bjIwpOV8mQdgMN1wKIfA","ItVPGp9P5G-iZz-aVUmhqN6b25jsAzGO3qbpgE3yNbw"]);
 function bytes(s,max){
  if(!b64(s)||s.length>max)throw Error("encoding");
  const a=Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
@@ -30,7 +31,7 @@ export function guardEnabled(env){
   const keys=JSON.parse(env.AEGI_GUARD_TRUST_KEYS);
   return Array.isArray(keys)&&keys.length>0&&keys.length<=32&&
     keys.every(k=>k&&typeof k.keyId==="string"&&
-      (!k.keyId.startsWith("preview-fixture-")&&k.scope!=="public-testnet-fixture"||
+      (!k.keyId.startsWith("preview-fixture-")&&k.scope!=="public-testnet-fixture"&&!publicFixtureKeys.has(k.rawPublicKey)||
        env.AEGI_GUARD_PREVIEW_ONLY==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT==="0"));
  }catch{return false;}
 }
