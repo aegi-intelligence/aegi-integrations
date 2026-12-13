@@ -1,0 +1,73 @@
+// Sandbox-only: immutable period -> one draft invoice, one line, readback.
+// Never finalizes, sends, or pays. No raw customer input or secrets in diagnostics.
+import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
+const hex=/^[0-9a-f]{64}$/;
+const invoiceId=/^in_[A-Za-z0-9]{1,128}$/;
+const itemId=/^ii_[A-Za-z0-9]{1,128}$/;
+const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
+const WINDOW=20*60*60*1000; // shorter than Stripe's documented 24h minimum key retention.
+const base="https://api.stripe.com/v1";
+function fail(code){throw Error(code);}
+export function createDraftBilling({sql,ledger,apiKey,customerId,livemode,transport=fetch,clock=()=>Date.now()}){
+ if(livemode!==false||! /^(sk|rk)_test_[A-Za-z0-9_]{8,256}$/.test(apiKey??"")||! /^cus_[A-Za-z0-9]{1,128}$/.test(customerId??""))fail("invalid sandbox configuration");
+ sql.exec(`CREATE TABLE IF NOT EXISTS stripe_sandbox_draft (
+ customer_ref TEXT NOT NULL, month TEXT NOT NULL, customer_id TEXT NOT NULL,
+ batch TEXT NOT NULL, total INTEGER NOT NULL, started INTEGER NOT NULL,
+ invoice_id TEXT, item_started INTEGER, item_id TEXT,
+ PRIMARY KEY(customer_ref,month))`);
+ const get=p=>sql.exec("SELECT * FROM stripe_sandbox_draft WHERE customer_ref=? AND month=?",p.customerRef,p.month).toArray()[0];
+ async function call(path,params,key){
+  const headers={Authorization:"Bearer "+apiKey};
+  const options={method:params?"POST":"GET",headers,redirect:"manual",signal:AbortSignal.timeout(10000)};
+  if(params){headers["Content-Type"]="application/x-www-form-urlencoded";headers["Idempotency-Key"]=key;options.body=new URLSearchParams(params);}
+  let res;try{res=await transport(base+path,options);}catch{fail("stripe outcome uncertain");}
+  if(!res.ok)fail("stripe request rejected; reconcile before retry");
+  try{return await res.json();}catch{fail("stripe response invalid");}
+ }
+ function within(start){const now=clock();if(!Number.isSafeInteger(start)||now<start||now-start>=WINDOW)fail("idempotency window expired; manual reconciliation required");}
+ function bind(row,p,batch,count){
+  if(!row||row.customer_id!==customerId||row.batch!==batch||row.total!==count)fail("billing batch binding conflict");
+ }
+ function invoiceBase(x,batch){
+  if(x?.object!=="invoice"||!invoiceId.test(x.id)||x.livemode!==false||x.customer!==customerId||x.currency!=="usd"||x.metadata?.aegi_batch!==batch||x.auto_advance!==false)fail("invoice binding mismatch");
+ }
+ function lineBase(x,batch,id,count){
+  if(x?.object!=="invoiceitem"||!itemId.test(x.id)||x.livemode!==false||x.invoice!==id||x.customer!==customerId||x.currency!=="usd"||x.amount!==count||Number(x.quantity)!==count||x.metadata?.aegi_batch!==batch)fail("invoice item mismatch");
+ }
+ return async function bill(p){
+  if(p?.livemode!==false)fail("live forbidden");
+  const sealed=ledger.sealPeriod(p,new Date(clock()));
+  const agg=buildSandboxPreview({...p,events:sealed.events});
+  if(!agg.count)return {livemode:false,status:"empty",total_minor:0};
+  const batch=await sha(JSON.stringify(["aegi-sandbox-draft-v1",p.customerRef,p.month,customerId,sealed.events.map(e=>[e.id,e.route])]));
+  const key="aegi-sandbox-"+batch;
+  const count=agg.total_minor;
+  sql.exec("INSERT INTO stripe_sandbox_draft(customer_ref,month,customer_id,batch,total,started) VALUES(?,?,?,?,?,?) ON CONFLICT(customer_ref,month) DO NOTHING",p.customerRef,p.month,customerId,batch,count,clock());
+  let row=get(p);bind(row,p,batch,count);
+  if(!row.invoice_id){
+   within(row.started);
+   const x=await call("/invoices",{customer:customerId,currency:"usd",collection_method:"charge_automatically",auto_advance:"false","automatic_tax[enabled]":"false",pending_invoice_items_behavior:"exclude",description:"AEGI SANDBOX "+p.month,"metadata[aegi_batch]":batch,"metadata[aegi_purpose]":"sealed_usage_draft_v1"},key+"-invoice");
+   invoiceBase(x,batch);
+   if(x.status!=="draft"||x.total!==0||x.amount_paid!==0)fail("unexpected initial invoice state");
+   sql.exec("UPDATE stripe_sandbox_draft SET invoice_id=? WHERE customer_ref=? AND month=? AND invoice_id IS NULL",x.id,p.customerRef,p.month);
+   row=get(p);bind(row,p,batch,count);if(row.invoice_id!==x.id)fail("invoice identity conflict");
+  }
+  if(!invoiceId.test(row.invoice_id))fail("invalid stored invoice ID");
+  const desc="AEGI SANDBOX "+p.month+" — "+count+" completed checks";
+  if(!row.item_id){
+   sql.exec("UPDATE stripe_sandbox_draft SET item_started=? WHERE customer_ref=? AND month=? AND item_started IS NULL",clock(),p.customerRef,p.month);
+   row=get(p);within(row.item_started);
+   const x=await call("/invoiceitems",{customer:customerId,invoice:row.invoice_id,currency:"usd",unit_amount_decimal:"1",quantity:String(count),description:desc,discountable:"false","metadata[aegi_batch]":batch},key+"-item");
+   lineBase(x,batch,row.invoice_id,count);
+   sql.exec("UPDATE stripe_sandbox_draft SET item_id=? WHERE customer_ref=? AND month=? AND item_id IS NULL",x.id,p.customerRef,p.month);
+   row=get(p);bind(row,p,batch,count);if(row.item_id!==x.id)fail("invoice item identity conflict");
+  }
+  const x=await call("/invoices/"+row.invoice_id);
+  invoiceBase(x,batch);
+  if(x.id!==row.invoice_id||x.total!==count||x.subtotal!==count||x.lines?.has_more!==false||x.lines?.data?.length!==1)fail("invoice reconciliation mismatch");
+  const line=x.lines.data[0];
+  if(line.description!==desc||line.amount!==count||Number(line.quantity)!==count||line.currency!=="usd"||line.livemode!==false||line.parent?.invoice_item_details?.invoice_item!==row.item_id)fail("invoice line mismatch");
+  if(x.status!=="draft"||x.amount_paid!==0||x.status_transitions?.finalized_at!==null)fail("invoice no longer draft; reconcile externally");
+  return {livemode:false,status:"draft",invoice_id:x.id,total_minor:count,amount_paid:0,finalized:false};
+ };
+}
