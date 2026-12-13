@@ -175,6 +175,9 @@ jobs:
           const replay=await post(path);assert.equal(replay.status,200);const recovered=await replay.json();assert.equal(recovered.status,'already_completed');assert.equal(recovered.verdict.status,'PASS');assert.equal(recovered.verification_id,original.verification_id);
           assert.equal((await post(path,headers,JSON.stringify({records:[{}],requiredFields:['id']}))).status,409);
           assert.equal((await post('/sandbox/stripe/preview?month=2026-12')).status,401);
+          const draft='/sandbox/stripe/draft?month=2000-01';
+          assert.equal((await post(draft)).status,401);
+          assert.equal((await post(draft,{...headers,Authorization:'Bearer synthetic-local-admin-token-0987654321'})).status,503);
           const seal='/sandbox/stripe/seal?month=2000-01';
           assert.equal((await post(seal)).status,401);
           const adminHeaders={...headers,Authorization:'Bearer synthetic-local-admin-token-0987654321'};
