@@ -4,6 +4,7 @@ import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
 import {createSandboxHttpHandler} from "./stripe-sandbox-http.mjs";
 import {createDraftBilling} from "./stripe-draft-billing.mjs";
+import {verifySandboxWebhook,createWebhookReconciler} from "./stripe-sandbox-webhook.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 import {previewSandboxStripe,StripeSandboxDiagnostic} from "./stripe-preview-transport.mjs";
 const hex=/^[0-9a-f]{64}$/;
@@ -25,6 +26,13 @@ export class AegiStripeSandboxJournal extends DurableObject {
   const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
+   if(url.pathname==="/sandbox/stripe/webhook"){
+    if(!billingEnabled(env)||env.AEGI_STRIPE_SANDBOX_WEBHOOK!=="1")return reply(503,{error:"sandbox webhook disabled"});
+    let event;try{event=await verifySandboxWebhook(request,env.AEGI_STRIPE_SANDBOX_WEBHOOK_SECRET);}catch{return reply(400,{error:"webhook rejected"});}
+    try{const sql=this.ctx.storage.sql;const bill=createDraftBilling({sql,ledger:this.ledger,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,livemode:false});
+     return reply(200,await createWebhookReconciler({sql,bill,customerRef:env.AEGI_STRIPE_CUSTOMER_REF})(event));
+    }catch{return reply(503,{error:"webhook reconciliation pending"});}
+   }
    if(["/sandbox/stripe/preview","/sandbox/stripe/seal","/sandbox/stripe/draft","/sandbox/stripe/finalize","/sandbox/stripe/reconcile"].includes(url.pathname)){
     if(request.method!=="POST")return reply(405,{error:"POST required"});
     const auth=request.headers.get("authorization")??"";
