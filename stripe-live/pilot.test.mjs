@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {PilotLedger,digest} from "./pilot-ledger.mjs";
-import {makeDraft,stripeClient,assertCustomer} from "./pilot-invoice.mjs";
+import {makeDraft,stripeClient,assertCustomer,livePrice,liveProduct} from "./pilot-invoice.mjs";
 const token="synthetic-pilot-token-12345678901234567890",customer="cus_fixture123",account="acct_fixture123";
 function fixture(){
  const db=new DatabaseSync(":memory:");const sql={exec(q,...args){const rows=db.prepare(q).all(...args);return {toArray:()=>rows}}};
@@ -51,12 +51,13 @@ test("real-mode contract checks with mocked Stripe: one draft, one item, no fina
  const call=async(path,p,k)=>{
  if(path==="/account")return {object:"account",id:account,charges_enabled:true};
  if(path==="/customers/"+customer)return {object:"customer",id:customer,livemode:true};
+ if(path==="/prices/"+livePrice)return {id:livePrice,object:"price",livemode:true,active:true,product:liveProduct,type:"one_time",currency:"usd",unit_amount:1};
  if(p){posts++;assert.ok(!keys.has(k));keys.add(k);assert.equal(p.customer,customer);
  if(path==="/invoices"){assert.equal(p.collection_method,"send_invoice");assert.equal(p.auto_advance,"false");assert.equal(p.pending_invoice_items_behavior,"exclude");
  invoice={object:"invoice",id:"in_fixture123",livemode:true,customer,currency:"usd",metadata:{aegi_batch:p["metadata[aegi_batch]"]},collection_method:"send_invoice",auto_advance:false,status:"draft",subtotal:0,amount_paid:0,lines:{has_more:false,data:[]}};return structuredClone(invoice);}
- assert.equal(path,"/invoiceitems");assert.equal(p.quantity,"100");assert.equal(p.unit_amount_decimal,"1");assert.equal(p.invoice,invoice.id);
- invoice.subtotal=100;invoice.lines.data=[{amount:100,quantity:100,currency:"usd",livemode:true,parent:{invoice_item_details:{invoice_item:"ii_fixture123"}}}];
- return {object:"invoiceitem",id:"ii_fixture123",livemode:true,customer,invoice:invoice.id,currency:"usd",amount:100,quantity:100,metadata:{aegi_batch:p["metadata[aegi_batch]"]}};}
+ assert.equal(path,"/invoiceitems");assert.equal(p.quantity,"100");assert.equal(p["pricing[price]"],livePrice);assert.equal(p.invoice,invoice.id);
+ invoice.subtotal=100;invoice.lines.data=[{amount:100,quantity:100,currency:"usd",livemode:true,pricing:{price_details:{price:livePrice}},parent:{invoice_item_details:{invoice_item:"ii_fixture123"}}}];
+ return {object:"invoiceitem",id:"ii_fixture123",livemode:true,customer,invoice:invoice.id,currency:"usd",amount:100,quantity:100,pricing:{price_details:{price:livePrice}},metadata:{aegi_batch:p["metadata[aegi_batch]"]}};}
  assert.equal(path,"/invoices/in_fixture123");return structuredClone(invoice);
  };
  const make=()=>makeDraft({ledger:f.ledger,call,expectedAccount:account,clock:f.clock});
