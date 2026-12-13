@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-11",
+  "updated": "2026-12-13",
   "publisher": "AEGI Intelligence",
   "purpose": "Public offer information for human and machine-assisted product discovery. This file is descriptive only and does not authorize or execute purchases.",
   "offers": [
@@ -96,6 +96,30 @@
       "execution": "Apify account and authorization required",
       "mcp_url": "https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",
       "checkout": "authenticated Apify execution with customer approval and budget"
+    },
+    {
+      "id": "aegi-json-validation-b2b-v1",
+      "name": "AEGI JSON Integrity Validation — Stripe B2B",
+      "kind": "hosted_validation",
+      "availability": "invitation_only",
+      "status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/health",
+      "onboarding": "aegi.intelligence@proton.me",
+      "price": {
+        "currency": "USD",
+        "amount": 0.01,
+        "unit": "completed validation",
+        "billing": "contracted_usage",
+        "taxes_may_apply": true
+      },
+      "limitations": [
+        "max 10 records per validation",
+        "4096 bytes",
+        "prior contract and agreed cap required",
+        "draft billing not yet activated",
+        "no autonomous enrollment or automatic collection"
+      ],
+      "checkout": "Contact AEGI for individual B2B onboarding; status endpoint is read-only and does not authorize payment",
+      "automatic_payments": false
     }
   ],
   "automatic_payments": false

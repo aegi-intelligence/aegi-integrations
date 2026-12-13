@@ -25,6 +25,10 @@ npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivec
 
 A PASS is limited to the documented checks. Never execute downstream actions without your own authorization and policy checks. On uncertain payment, recover the original operation rather than signing again. The Apify service and local toolkit below are separate offers.
 
+## Stripe B2B — alternative to cryptocurrency
+
+[AEGI Stripe Live status](https://aegi-stripe-live.malglaivecyril.workers.dev/health) · Contact [AEGI onboarding](mailto:aegi.intelligence@proton.me). Contracted hosted JSON integrity checks at **$0.01 per completed validation** (taxes may apply), with an agreed consumption cap and USD invoicing. Invitation only; no self-service enrollment, automatic renewal or collection. Draft billing remains disabled until qualified. The public status endpoint is read-only and does not execute a paid check. Existing x402 and Apify services remain unchanged.
+
 ## Choose your AEGI validation product
 
 | Product | Best for | Pricing |

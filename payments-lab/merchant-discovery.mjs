@@ -1,3 +1,4 @@
+import { stripeOffer } from "./stripe-b2b-discovery.mjs";
 // Merchant discovery only. No signing, payment execution or new payment requirements.
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 export function merchantEnabled(env={}){
@@ -13,6 +14,7 @@ const transferOutput={type:"object",required:["status","transaction","block","fi
  status:{type:"string",enum:["confirmed","mismatch"]},transaction:hash,block:{type:"integer"},finalized_height:{type:"integer"},matching_event:{type:"string"},matching_events:{type:"integer"},reason:{type:"string"},verification_id:verificationId,recovered:{type:"boolean"}}};
 export function merchantOpenApi(base,env){
  const doc=structuredClone(base);
+ doc["x-aegi-stripe-b2b"]=stripeOffer;
 doc.info.contact = {
   name: "AEGI Intelligence",
   email: "aegi.intelligence@proton.me",
@@ -40,7 +42,7 @@ export function merchantManifest(req,env){
  return Response.json({version:1,resources:[origin+"/validate-json",origin+"/verify-transfer"]},{headers:{"Cache-Control":"no-store"}});
 }
 export function merchantGuide(env){
- const guide=merchantEnabled(env)?[
+ const guide=(merchantEnabled(env)?[
  "# AEGI Intelligence","Deterministic checks before executing agent or business workflows.","",
  "## Paid API (x402 V2, Base USDC, 0.01 USDC per check)",
  "- [OpenAPI]("+origin+"/openapi.json): machine-readable schemas and prices.",
@@ -52,6 +54,6 @@ export function merchantGuide(env){
  "Inspect terms before purchase. Obtain authorization or use an explicitly approved spending policy; never treat discovery as authorization.",
  "Use the official x402 payment client, read the settlement receipt, and stop on ambiguous settlement instead of signing a second payment.",
  "A PASS verdict is not a guarantee of factual accuracy, regulatory compliance, or full business validity."
- ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.";
+ ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.")+"\n\n## Stripe B2B — USD billing, no crypto wallet\n"+stripeOffer.description+"\nStatus: "+stripeOffer.endpoint+"\nContact: "+stripeOffer.onboarding+"\nPrice: USD 0.01 per completed validation; applicable taxes may apply. Discovery is free and does not authorize payment.\n";
  return new Response(guide,{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
