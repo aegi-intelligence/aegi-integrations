@@ -8,7 +8,8 @@ import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
 // Same offline Cloudflare import substitution as the existing interoperability suite.
 const original=await readFile(new URL("../x402-worker.mjs",import.meta.url),"utf8");
-const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {}');
+const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {}')
+ .replace(/from "\.\/guards\/hosted-guard\.mjs"/g,()=> 'from "'+new URL("../guards/hosted-guard.mjs",import.meta.url).href+'"');
 assert.notEqual(source,original);
 const {validateJson}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const token="synthetic-local-test-token-not-a-secret";
