@@ -3,6 +3,7 @@ import {validateJson,verdict} from "../x402-worker.mjs";
 import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
 import {createSandboxJsonBridge} from "./stripe-json-bridge.mjs";
 import {createSandboxHttpHandler} from "./stripe-sandbox-http.mjs";
+import {createDraftBilling} from "./stripe-draft-billing.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 import {previewSandboxStripe,StripeSandboxDiagnostic} from "./stripe-preview-transport.mjs";
 const hex=/^[0-9a-f]{64}$/;
@@ -16,13 +17,20 @@ export class AegiStripeSandboxJournal extends DurableObject {
   const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
-   if(url.pathname==="/sandbox/stripe/preview"||url.pathname==="/sandbox/stripe/seal"){
+   if(url.pathname==="/sandbox/stripe/preview"||url.pathname==="/sandbox/stripe/seal"||url.pathname==="/sandbox/stripe/draft"){
     if(request.method!=="POST")return reply(405,{error:"POST required"});
     const auth=request.headers.get("authorization")??"";
     if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST??"")||equal(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST))return reply(401,{error:"administrator authorization required"});
     const month=url.searchParams.get("month");
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??""))return reply(400,{error:"month required"});
     const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
+    if(url.pathname==="/sandbox/stripe/draft"){
+     if(env.AEGI_STRIPE_DRAFT_BILLING!=="1"||env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"draft billing disabled"});
+     try{
+      const bill=createDraftBilling({sql:this.ctx.storage.sql,ledger:this.ledger,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,livemode:false});
+      return reply(200,await bill(p));
+     }catch{return reply(409,{error:"draft not reconciled; do not generate a new batch"});}
+    }
     if(url.pathname==="/sandbox/stripe/seal"){
      if(month>=new Date().toISOString().slice(0,7))return reply(409,{error:"period still open"});
      try{
