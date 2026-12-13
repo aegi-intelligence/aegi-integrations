@@ -1,0 +1,39 @@
+{
+  "name": "aegi-stripe-live",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AEGI_LIVE_JOURNAL",
+        "class_name": "AegiLivePilotJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "live-b2b-v1",
+      "new_sqlite_classes": [
+        "AegiLivePilotJournal"
+      ]
+    }
+  ],
+  "vars": {
+    "AEGI_LIVE_ENABLED": "0",
+    "AEGI_LIVE_DRAFT_ENABLED": "0",
+    "AEGI_LIVE_ACCOUNT_ID": "acct_1Ulr2KCedOwulQvi"
+  },
+  "keep_vars": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 0.1,
+      "persist": true
+    }
+  }
+}
