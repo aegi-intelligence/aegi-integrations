@@ -5,6 +5,7 @@ import {stripeClient,assertCustomer,makeDraft} from "./pilot-invoice.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft)$/;
 const enabled=e=>e.AEGI_LIVE_ENABLED==="1"&&hex.test(e.AEGI_LIVE_ADMIN_DIGEST??"")&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY??"")&&e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi";
+function binding(e,customer,period){try{const bindings=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"{}");if(!bindings||typeof bindings!=="object"||Array.isArray(bindings)||Object.keys(bindings).length>20)return null;const v=bindings[customer+":"+period];return hex.test(v??"")&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST)?v:null;}catch{return null;}}
 const tokenOf=r=>/^Bearer [A-Za-z0-9_-]{32,256}$/.test(r.headers.get("authorization")??"")?r.headers.get("authorization").slice(7):"";
 async function body(r){
  const declared=r.headers.get("content-length");if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>4096))throw Error("body too large");
@@ -26,7 +27,7 @@ export class AegiLivePilotJournal extends DurableObject{
    if(op==="validate-json"){
     if(["payment-signature","x-payment","payment","payment-response","payment-required","x-payment-response","payment-authorization"].some(h=>r.headers.has(h)))return reply(400,{error:"exclusive Stripe contract required"});
     const contract=this.ledger.contract;
-    if(contract?.customer!==customer||contract?.period!==period)return reply(401,{error:"not authorized"});
+    if(!equal(binding(e,customer,period),contract?.token_digest)||contract?.customer!==customer||contract?.period!==period)return reply(401,{error:"not authorized"});
     const raw=await body(r);
     const out=await this.ledger.consume({token,key:r.headers.get("idempotency-key"),raw,validate:validateJson});
     return reply(out.status,out.body);
@@ -34,7 +35,7 @@ export class AegiLivePilotJournal extends DurableObject{
    if(!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
    if(op==="enroll"){
     const input=JSON.parse(await body(r));
-    if(!input||typeof input!=="object"||Object.keys(input).some(k=>!["token_digest","agreement_digest","cap"].includes(k))||equal(input.token_digest,e.AEGI_LIVE_ADMIN_DIGEST))return reply(400,{error:"invalid contract"});
+    if(!input||typeof input!=="object"||Object.keys(input).some(k=>!["token_digest","agreement_digest","cap"].includes(k))||!equal(binding(e,customer,period),input.token_digest))return reply(400,{error:"invalid contract"});
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
     await assertCustomer(call,e.AEGI_LIVE_ACCOUNT_ID,customer);
     return reply(200,this.ledger.enroll({customer,period,token_digest:input.token_digest,agreement_digest:input.agreement_digest,cap:input.cap}));
@@ -60,6 +61,8 @@ export default {async fetch(r,e){
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
  // Reject unauthenticated traffic at the edge before allocating a journal.
  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
- if(m[3]!=="validate-json"&&!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
+ const tokenDigest=await digest(token);
+ if(m[3]==="validate-json"){if(!equal(tokenDigest,binding(e,m[1],m[2])))return reply(401,{error:"not authorized"});}
+ else if(!equal(tokenDigest,e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
  return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+m[1]+":"+m[2]).fetch(r);
 }};
