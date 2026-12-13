@@ -16,13 +16,21 @@ export class AegiStripeSandboxJournal extends DurableObject {
   const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
-   if(url.pathname==="/sandbox/stripe/preview"){
+   if(url.pathname==="/sandbox/stripe/preview"||url.pathname==="/sandbox/stripe/seal"){
     if(request.method!=="POST")return reply(405,{error:"POST required"});
     const auth=request.headers.get("authorization")??"";
     if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST??"")||equal(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST))return reply(401,{error:"administrator authorization required"});
     const month=url.searchParams.get("month");
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??""))return reply(400,{error:"month required"});
     const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
+    if(url.pathname==="/sandbox/stripe/seal"){
+     if(month>=new Date().toISOString().slice(0,7))return reply(409,{error:"period still open"});
+     try{
+      const sealed=this.ledger.sealPeriod(p);
+      const aggregation=buildSandboxPreview({...p,events:sealed.events});
+      return reply(200,{livemode:false,month,closed_at:sealed.closedAt,count:aggregation.count,total_minor:aggregation.total_minor,finalized:false,amount_paid:0});
+     }catch{return reply(409,{error:"period not sealable; reconcile reservations"});}
+    }
     const aggregation=buildSandboxPreview({...p,events:this.ledger.completedEvents(p)});
     if(!aggregation.count)return reply(200,{count:0,total_minor:0,livemode:false});
     try{
