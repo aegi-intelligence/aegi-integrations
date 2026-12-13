@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {PilotLedger,digest} from "./pilot-ledger.mjs";
+import {makeDraft,stripeClient,assertCustomer} from "./pilot-invoice.mjs";
+const token="synthetic-pilot-token-12345678901234567890",customer="cus_fixture123",account="acct_fixture123";
+function fixture(){
+ const db=new DatabaseSync(":memory:");const sql={exec(q,...args){const rows=db.prepare(q).all(...args);return {toArray:()=>rows}}};
+ const atomic=fn=>{db.exec("BEGIN");try{const x=fn();db.exec("COMMIT");return x;}catch(e){db.exec("ROLLBACK");throw e;}};
+ let now=Date.parse("2026-11-15T12:00:00Z");
+ const ledger=new PilotLedger(sql,atomic,()=>now);
+ const move=v=>now=Date.parse(v);
+ const consume=(i,raw='{"records":[{"id":"fixture"}]}',t=token)=>ledger.consume({token:t,key:i.toString(16).padStart(64,"0"),raw,validate:()=>({status:"PASS",issues:[]})});
+ return {db,sql,ledger,move,consume,clock:()=>now};
+}
+test("explicit contract, unique usage, same key replay, cap and closed period",async()=>{
+ const f=fixture();try{
+ assert.equal((await f.consume(1)).status,401);
+ const contract={customer,period:"2026-11",token_digest:await digest(token),agreement_digest:"a".repeat(64),cap:100};
+ assert.equal(f.ledger.enroll(contract).unit_minor,1);
+ assert.throws(()=>f.ledger.enroll({...contract,cap:101}));
+ assert.equal((await f.consume(1,undefined,"wrong")).status,401);
+ for(let i=1;i<=100;i++)assert.equal((await f.consume(i)).body.billed_minor,1);
+ assert.equal(f.ledger.count(),100);assert.equal((await f.consume(101)).status,402);
+ assert.equal((await f.consume(1)).body.billed_minor,0);
+ assert.equal((await f.consume(1,'{"changed":true}')).status,409);
+ await assert.rejects(f.ledger.seal(),/open/);
+ f.move("2026-12-01T00:00:00Z");
+ assert.equal((await f.consume(102)).status,409);
+ const b=await f.ledger.seal();assert.equal(b.count,100);
+ assert.deepEqual(await f.ledger.seal(),b);
+ assert.equal((await f.consume(1)).body.recovered,true);
+ }finally{f.db.close();}
+});
+test("independent customer journals, stop and strict account check",async()=>{
+ const a=fixture(),b=fixture();try{
+ const contract={customer,period:"2026-11",token_digest:await digest(token),agreement_digest:"a".repeat(64),cap:100};
+ a.ledger.enroll(contract);b.ledger.enroll({...contract,customer:"cus_other123",token_digest:await digest("other-token")});
+ assert.equal((await a.consume(1)).status,200);assert.equal((await b.consume(1)).status,401);
+ a.ledger.stop();assert.equal((await a.consume(2)).status,409);assert.equal(b.ledger.count(),0);
+ await assert.rejects(assertCustomer(async()=>({object:"account",id:"acct_wrong",charges_enabled:true}),account,customer));
+ assert.throws(()=>stripeClient({key:"rk_test_example123",expectedAccount:account}));
+ }finally{a.db.close();b.db.close();}
+});
+test("real-mode contract checks with mocked Stripe: one draft, one item, no finalization or collection",async()=>{
+ const f=fixture();try{
+ f.ledger.enroll({customer,period:"2026-11",token_digest:await digest(token),agreement_digest:"a".repeat(64),cap:100});
+ for(let i=1;i<=100;i++)await f.consume(i);
+ f.move("2026-12-01T00:00:00Z");
+ let invoice,posts=0;const keys=new Set();
+ const call=async(path,p,k)=>{
+ if(path==="/account")return {object:"account",id:account,charges_enabled:true};
+ if(path==="/customers/"+customer)return {object:"customer",id:customer,livemode:true};
+ if(p){posts++;assert.ok(!keys.has(k));keys.add(k);assert.equal(p.customer,customer);
+ if(path==="/invoices"){assert.equal(p.collection_method,"send_invoice");assert.equal(p.auto_advance,"false");assert.equal(p.pending_invoice_items_behavior,"exclude");
+ invoice={object:"invoice",id:"in_fixture123",livemode:true,customer,currency:"usd",metadata:{aegi_batch:p["metadata[aegi_batch]"]},collection_method:"send_invoice",auto_advance:false,status:"draft",subtotal:0,amount_paid:0,lines:{has_more:false,data:[]}};return structuredClone(invoice);}
+ assert.equal(path,"/invoiceitems");assert.equal(p.quantity,"100");assert.equal(p.unit_amount_decimal,"1");assert.equal(p.invoice,invoice.id);
+ invoice.subtotal=100;invoice.lines.data=[{amount:100,quantity:100,currency:"usd",livemode:true,parent:{invoice_item_details:{invoice_item:"ii_fixture123"}}}];
+ return {object:"invoiceitem",id:"ii_fixture123",livemode:true,customer,invoice:invoice.id,currency:"usd",amount:100,quantity:100,metadata:{aegi_batch:p["metadata[aegi_batch]"]}};}
+ assert.equal(path,"/invoices/in_fixture123");return structuredClone(invoice);
+ };
+ const make=()=>makeDraft({ledger:f.ledger,call,expectedAccount:account,clock:f.clock});
+ const first=await make();assert.equal(first.subtotal_minor,100);assert.equal(first.status,"draft");assert.equal(first.tax_review_required,true);assert.equal(first.amount_paid,0);
+ assert.deepEqual(await make(),first);assert.equal(posts,2);
+ invoice.lines.data.push({amount:1});await assert.rejects(make(),/reconciliation failed/);assert.equal(posts,2);
+ }finally{f.db.close();}
+});
