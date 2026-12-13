@@ -33,6 +33,7 @@ function fixture({lostResponse=false,badTotal=false,lostFinalize=false}={}){
    invoice.lines.data=[{description:b.get("description"),amount:1,quantity:1,currency:"usd",livemode:false,parent:{invoice_item_details:{invoice_item:item.id}}}];
    keys.set(k,item);if(lostResponse){lostResponse=false;throw Error("lost");}return Response.json(item);
   }
+  if(path==="/v1/invoice_payments"){assert.equal(new URL(url).searchParams.get("invoice"),invoice.id);return Response.json({object:"list",has_more:false,data:[{object:"invoice_payment",invoice:invoice.id,status:"paid",livemode:false,amount_paid:invoice.amount_paid,currency:"usd",payment:{type:"payment_intent",payment_intent:"pi_test123"}}]});}
   assert.equal(path,"/v1/invoices/in_test123");return Response.json(invoice);
  };
  const make=(overrides={})=>createDraftBilling({sql,ledger,apiKey:"sk_test_123456789",customerId:"cus_test123",livemode:false,transport,clock:()=>now,...overrides});
