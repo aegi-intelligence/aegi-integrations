@@ -24,7 +24,9 @@
     "AEGI_STRIPE_SANDBOX_ONLY": "1",
     "AEGI_ENABLE_MAINNET_SETTLEMENT": "0",
     "AEGI_ENABLE_MPP_MAINNET": "0",
-    "AEGI_STRIPE_DRAFT_BILLING": "0"
+    "AEGI_STRIPE_DRAFT_BILLING": "0",
+    "AEGI_STRIPE_MONTHLY_DRAFT": "0",
+    "AEGI_STRIPE_SANDBOX_FINALIZE": "0"
   },
   "keep_vars": true,
   "observability": {
@@ -42,5 +44,10 @@
     "issues": {
       "enabled": false
     }
+  },
+  "triggers": {
+    "crons": [
+      "0 2 2 * *"
+    ]
   }
 }
