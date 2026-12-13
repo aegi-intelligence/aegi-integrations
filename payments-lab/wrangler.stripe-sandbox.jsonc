@@ -26,7 +26,8 @@
     "AEGI_ENABLE_MPP_MAINNET": "0",
     "AEGI_STRIPE_DRAFT_BILLING": "0",
     "AEGI_STRIPE_MONTHLY_DRAFT": "0",
-    "AEGI_STRIPE_SANDBOX_FINALIZE": "0"
+    "AEGI_STRIPE_SANDBOX_FINALIZE": "0",
+    "AEGI_STRIPE_SANDBOX_WEBHOOK": "0"
   },
   "keep_vars": true,
   "observability": {
