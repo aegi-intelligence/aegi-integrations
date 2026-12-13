@@ -1,12 +1,14 @@
 // Real Stripe drafts only; payment/finalization deliberately not implemented.
 // An operator must approve tax treatment and invoice before sending it.
 import {customerId,hex} from "./pilot-ledger.mjs";
+export const livePrice="price_1UmFVaCedOwulQvi9wCxuGTp";
+export const liveProduct="prod_VnrEgUUMfwG55b";
 const windowMs=20*60*60*1000;
 const inv=/^in_[A-Za-z0-9]{1,128}$/,item=/^ii_[A-Za-z0-9]{1,128}$/;
 export function stripeClient({key,expectedAccount,transport=fetch}){
  if(!/^rk_live_[A-Za-z0-9_]{8,256}$/.test(key??"")||!/^acct_[A-Za-z0-9]{1,128}$/.test(expectedAccount??""))throw Error("restricted live configuration required");
  return async (path,params,idempotencyKey)=>{
-  if(!/^\/(account|customers\/cus_[A-Za-z0-9]+|invoices(?:\/in_[A-Za-z0-9]+)?|invoiceitems)$/.test(path))throw Error("unsupported operation");
+  if(!/^\/(account|customers\/cus_[A-Za-z0-9]+|prices\/price_[A-Za-z0-9]+|invoices(?:\/in_[A-Za-z0-9]+)?|invoiceitems)$/.test(path))throw Error("unsupported operation");
   const write=params!==undefined;
   if(write&&(!["/invoices","/invoiceitems"].includes(path)||!/^aegi-live-[a-f0-9]{64}-(invoice|item)$/.test(idempotencyKey??"")))throw Error("unsupported write");
   const headers={Authorization:"Bearer "+key};
@@ -27,6 +29,8 @@ export async function makeDraft({ledger,call,expectedAccount,clock=()=>Date.now(
  const c=ledger.contract;
  if(!c)throw Error("no contract");
  await assertCustomer(call,expectedAccount,c.customer);
+ const price=await call("/prices/"+livePrice);
+ if(price.id!==livePrice||price.object!=="price"||price.livemode!==true||price.active!==true||price.product!==liveProduct||price.type!=="one_time"||price.currency!=="usd"||price.unit_amount!==1)throw Error("live price mismatch");
  let b=await ledger.seal();
  if(!b)return {status:"empty",total_minor:0};
  if(!hex.test(b.batch_digest)||!Number.isInteger(b.count)||b.count<1||b.count>c.cap)throw Error("invalid batch");
@@ -45,13 +49,13 @@ export async function makeDraft({ledger,call,expectedAccount,clock=()=>Date.now(
  if(!b.item_id){
   ledger.sql.exec("UPDATE batch SET item_started=? WHERE singleton=1 AND item_started IS NULL",clock());
   b=ledger.batch;within(b.item_started);
-  const x=await call("/invoiceitems",{customer:c.customer,invoice:b.invoice_id,currency:"usd",unit_amount_decimal:"1",quantity:String(b.count),description:"AEGI "+c.period+" — "+b.count+" completed validations",discountable:"false","metadata[aegi_batch]":b.batch_digest},key+"-item");
-  if(x?.object!=="invoiceitem"||!item.test(x.id)||x.livemode!==true||x.customer!==c.customer||x.invoice!==b.invoice_id||x.currency!=="usd"||x.amount!==b.count||Number(x.quantity)!==b.count||x.metadata?.aegi_batch!==b.batch_digest)throw Error("item binding mismatch");
+  const x=await call("/invoiceitems",{customer:c.customer,invoice:b.invoice_id,"pricing[price]":livePrice,quantity:String(b.count),description:"AEGI "+c.period+" — "+b.count+" completed validations",discountable:"false","metadata[aegi_batch]":b.batch_digest},key+"-item");
+  if(x?.object!=="invoiceitem"||!item.test(x.id)||x.livemode!==true||x.customer!==c.customer||x.invoice!==b.invoice_id||x.currency!=="usd"||x.amount!==b.count||Number(x.quantity)!==b.count||x.metadata?.aegi_batch!==b.batch_digest||x.pricing?.price_details?.price!==livePrice)throw Error("item binding mismatch");
   ledger.sql.exec("UPDATE batch SET item_id=? WHERE singleton=1 AND item_id IS NULL",x.id);
   b=ledger.batch;if(b.item_id!==x.id)throw Error("item identity conflict");
  }
  const x=await call("/invoices/"+b.invoice_id);check(x);
  const l=x.lines?.data?.[0];
- if(x.id!==b.invoice_id||x.status!=="draft"||x.amount_paid!==0||x.subtotal!==b.count||x.lines?.has_more!==false||x.lines?.data?.length!==1||l?.parent?.invoice_item_details?.invoice_item!==b.item_id||l.amount!==b.count||Number(l.quantity)!==b.count||l.currency!=="usd"||l.livemode!==true)throw Error("draft reconciliation failed; operator review required");
+ if(x.id!==b.invoice_id||x.status!=="draft"||x.amount_paid!==0||x.subtotal!==b.count||x.lines?.has_more!==false||x.lines?.data?.length!==1||l?.parent?.invoice_item_details?.invoice_item!==b.item_id||l.amount!==b.count||Number(l.quantity)!==b.count||l.currency!=="usd"||l.livemode!==true||l.pricing?.price_details?.price!==livePrice)throw Error("draft reconciliation failed; operator review required");
  return {status:"draft",invoice_id:x.id,usage_count:b.count,subtotal_minor:b.count,currency:"usd",tax_review_required:true,amount_paid:0,auto_advance:false};
 }
