@@ -188,3 +188,44 @@ jobs:
           assert.equal((await post('/sandbox/stripe/seal?month='+current,adminHeaders)).status,409);
           console.log('Isolated Stripe sandbox Worker HTTP, durable ledger, replay, admin protection and period sealing PASS');
           JS
+
+      - name: Qualify isolated fixture routing locally (no Stripe calls)
+        run: |
+          set -eu
+          token=synthetic-local-pilot-token-1234567890
+          digest=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
+          admin=synthetic-local-admin-token-0987654321
+          admin_digest=$(printf %s "$admin" | sha256sum | cut -d' ' -f1)
+          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.jsonc --local --ip 127.0.0.1 --port 8791 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox --var AEGI_STRIPE_ADMIN_TOKEN_DIGEST:"$admin_digest" --var AEGI_STRIPE_TEST_KEY:sk_test_syntheticqualification --var AEGI_STRIPE_TEST_CUSTOMER_ID:cus_primary123 --var AEGI_STRIPE_QUALIFICATION_CUSTOMER_ID:cus_fixture123 --var AEGI_STRIPE_DRAFT_BILLING:1 --var AEGI_STRIPE_SANDBOX_WEBHOOK:1 --var AEGI_STRIPE_QUALIFICATION:1 --var AEGI_STRIPE_SANDBOX_WEBHOOK_SECRET:whsec_synthetic_qualification_test > /tmp/aegi-stripe-fixture-local.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-stripe-fixture-local.log' EXIT
+          for i in $(seq 1 45); do
+            if curl -s -o /dev/null http://127.0.0.1:8791/; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHmac} from 'node:crypto';
+          const base='http://127.0.0.1:8791';
+          const q='/sandbox/stripe/qualification';
+          const post=(path,token,body='{}',headers={})=>fetch(base+path,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...headers},body,signal:AbortSignal.timeout(20000)});
+          const admin='synthetic-local-admin-token-0987654321',client='synthetic-local-pilot-token-1234567890';
+          assert.equal((await post(q+'?op=status',client)).status,401);
+          assert.equal((await post(q+'?op=seed&batch=10',admin)).status,400);
+          assert.equal((await post(q+'?op=draft',admin)).status,503);
+          for(let batch=0;batch<10;batch++){
+            const seeded=await post(q+'?op=seed&batch='+batch,admin);
+            assert.equal(seeded.status,200);assert.equal((await seeded.json()).count,(batch+1)*10);
+          }
+          assert.equal((await (await post(q+'?op=seed&batch=0',admin)).json()).count,100);
+          const primary=await post('/sandbox/stripe/seal?month=2026-11',admin);
+          assert.equal(primary.status,200);assert.equal((await primary.json()).count,0);
+          const raw=JSON.stringify({id:'evt_fixtureLocal123',object:'event',livemode:false,type:'invoice.finalized',data:{object:{id:'in_fixtureLocal123',object:'invoice',livemode:false}}});
+          const ts=Math.floor(Date.now()/1000),sig=createHmac('sha256','whsec_synthetic_qualification_test').update(ts+'.'+raw).digest('hex');
+          const h={'stripe-signature':'t='+ts+',v1='+sig};
+          assert.equal((await post('/sandbox/stripe/qualification/webhook',admin,raw,h)).status,404);
+          const delivered=await post('/sandbox/stripe/webhook','unused',raw,h);
+          assert.equal(delivered.status,200);assert.deepEqual(await delivered.json(),{status:'ignored'});
+          assert.equal((await post('/sandbox/stripe/webhook','unused',raw+' ',h)).status,400);
+          console.log('Fixture runtime admin isolation, 100 validations, signed forwarding and tamper rejection PASS; no Stripe calls');
+          JS
