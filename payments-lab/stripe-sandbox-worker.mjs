@@ -11,24 +11,34 @@ const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
 function equal(a,b){if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 function enabled(env){return env.AEGI_STRIPE_SANDBOX_ONLY==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="1"&&env.AEGI_ENABLE_MPP_MAINNET!=="1"&&hex.test(env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST??"")&&/^[A-Za-z0-9_-]{1,128}$/.test(env.AEGI_STRIPE_CUSTOMER_REF??"");}
+function billingEnabled(env){return enabled(env)&&env.AEGI_STRIPE_DRAFT_BILLING==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT==="0"&&env.AEGI_ENABLE_MPP_MAINNET==="0";}
+function previousUtcMonth(ms){const d=new Date(ms);if(!Number.isFinite(d.getTime()))throw Error("invalid schedule time");return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)).toISOString().slice(0,7);}
 export class AegiStripeSandboxJournal extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.ledger=new SandboxUsageLedger(ctx.storage.sql,1000);}
+ async runMonthlyDraft(scheduledTime){
+  const env=this.env;if(!billingEnabled(env)||env.AEGI_STRIPE_MONTHLY_DRAFT!=="1")return {status:"disabled"};
+  const month=previousUtcMonth(scheduledTime);
+  try{const bill=createDraftBilling({sql:this.ctx.storage.sql,ledger:this.ledger,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,livemode:false});const result=await bill({livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month});console.log(JSON.stringify({event:"stripe_sandbox_monthly_draft",month,status:result.status,total_minor:result.total_minor}));return {status:result.status};}
+  catch{console.log(JSON.stringify({event:"stripe_sandbox_monthly_draft",month,status:"reconciliation_required"}));return {status:"reconciliation_required"};}
+ }
  async fetch(request){
   const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
-   if(url.pathname==="/sandbox/stripe/preview"||url.pathname==="/sandbox/stripe/seal"||url.pathname==="/sandbox/stripe/draft"){
+   if(["/sandbox/stripe/preview","/sandbox/stripe/seal","/sandbox/stripe/draft","/sandbox/stripe/finalize","/sandbox/stripe/reconcile"].includes(url.pathname)){
     if(request.method!=="POST")return reply(405,{error:"POST required"});
     const auth=request.headers.get("authorization")??"";
     if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST??"")||equal(env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_ADMIN_TOKEN_DIGEST))return reply(401,{error:"administrator authorization required"});
     const month=url.searchParams.get("month");
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month??""))return reply(400,{error:"month required"});
     const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
-    if(url.pathname==="/sandbox/stripe/draft"){
-     if(env.AEGI_STRIPE_DRAFT_BILLING!=="1"||env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"draft billing disabled"});
+    if(["/sandbox/stripe/draft","/sandbox/stripe/finalize","/sandbox/stripe/reconcile"].includes(url.pathname)){
+     if(!billingEnabled(env))return reply(503,{error:"draft billing disabled"});
+     const action=url.pathname.split("/").pop();
+     if(action==="finalize"&&env.AEGI_STRIPE_SANDBOX_FINALIZE!=="1")return reply(503,{error:"sandbox finalization disabled"});
      try{
       const bill=createDraftBilling({sql:this.ctx.storage.sql,ledger:this.ledger,apiKey:env.AEGI_STRIPE_TEST_KEY,customerId:env.AEGI_STRIPE_TEST_CUSTOMER_ID,livemode:false});
-      return reply(200,await bill(p));
+      return reply(200,await bill(p,action));
      }catch{return reply(409,{error:"draft not reconciled; do not generate a new batch"});}
     }
     if(url.pathname==="/sandbox/stripe/seal"){
@@ -58,4 +68,7 @@ export class AegiStripeSandboxJournal extends DurableObject {
 export default {async fetch(request,env){
  if(!enabled(env)||!env.AEGI_STRIPE_SANDBOX_JOURNAL)return reply(503,{error:"sandbox disabled"});
  return env.AEGI_STRIPE_SANDBOX_JOURNAL.getByName("isolated-stripe-pilot-v1").fetch(request);
+},async scheduled(controller,env){
+ if(!billingEnabled(env)||env.AEGI_STRIPE_MONTHLY_DRAFT!=="1"||!env.AEGI_STRIPE_SANDBOX_JOURNAL)return;
+ await env.AEGI_STRIPE_SANDBOX_JOURNAL.getByName("isolated-stripe-pilot-v1").runMonthlyDraft(controller.scheduledTime);
 }};
