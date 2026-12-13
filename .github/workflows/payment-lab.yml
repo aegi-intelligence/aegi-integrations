@@ -28,6 +28,7 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm audit --omit=dev --audit-level=high
+      - run: node --check qualify-stripe-remote.mjs
       - run: npm test
   x402-preview:
     runs-on: ubuntu-latest
