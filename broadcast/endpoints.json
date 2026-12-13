@@ -22,5 +22,12 @@
   "a2a_versions": [
     "1.0",
     "0.3"
-  ]
+  ],
+  "stripe_b2b": {
+    "status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/health",
+    "onboarding": "aegi.intelligence@proton.me",
+    "access": "invitation_only",
+    "status_endpoint_read_only": true,
+    "automatic_collection": false
+  }
 }

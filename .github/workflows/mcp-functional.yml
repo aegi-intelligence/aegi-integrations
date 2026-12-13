@@ -46,7 +46,26 @@ jobs:
             const r=await worker.fetch(discoveryRequest(),env);const b=await r.json();assert.equal(Boolean(b.operations.native_mpp_validation),expected);
             if(expected){assert.equal(b.operations.native_mpp_validation.price_usdc,'0.01');assert.equal(b.operations.native_mpp_validation.execution_authorized,false);}
           }
-          console.log('MCP and gated MPP discovery checks passed; no payment executed');
+          const offerId='aegi-intelligence/stripe-json-b2b';
+          const statusUrl='https://aegi-stripe-live.malglaivecyril.workers.dev/health';
+          const checkOffer=o=>{assert.equal(o.id,offerId);assert.equal(o.endpoint,statusUrl);assert.equal(o.endpoint_role,'read_only_status');assert.equal(o.availability,'invitation_only');assert.equal(o.price.amount,'0.01');assert.equal(o.execution_authorized,false);assert.equal(o.automatic_collection,false);assert.equal(o.draft_billing_enabled,false);};
+          const catalog=await (await worker.fetch(new Request('https://example.test/catalog'),{})).json();
+          checkOffer(catalog.services.find(s=>s.id===offerId));
+          const query=async (q,extra={})=>(await (await worker.fetch(new Request('https://example.test/discover',{method:'POST',body:JSON.stringify({query:q,...extra})}),{})).json()).candidates;
+          checkOffer((await query('Stripe JSON validation')).find(s=>s.id===offerId));
+          assert.ok(!(await query('JSON validation',{protocols:['x402']})).some(s=>s.id===offerId));
+          assert.ok(!(await query('Stripe JSON validation',{max_cost_usd:0.001})).some(s=>s.id===offerId));
+          assert.ok(!(await query('Stripe JSON validation',{records:11})).some(s=>s.id===offerId));
+          const ml=await call('tools/call',{name:'list_services',arguments:{}});
+          checkOffer(JSON.parse(ml.body.result.content[0].text).services.find(s=>s.id===offerId));
+          const mp=await call('tools/call',{name:'prepare_json_validation',arguments:{records:[{id:'test'}],requiredFields:['id']}});
+          checkOffer(JSON.parse(mp.body.result.content[0].text).stripe_b2b);
+          const api=await (await worker.fetch(new Request('https://example.test/openapi.json'),{})).json();
+          checkOffer(api['x-aegi-stripe-b2b']);
+          for(const path of ['/.well-known/agent-card.json','/.well-known/agent.json','/llms.txt']){
+            assert.ok((await (await worker.fetch(new Request('https://example.test'+path),{})).text()).includes(statusUrl));
+          }
+          console.log('MCP, Stripe B2B discovery and gated MPP discovery checks passed; no payment executed');
           JS
 
       - name: Probe Cloudflare preview without payment

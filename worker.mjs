@@ -1,3 +1,4 @@
+import { stripeOffer, stripeCandidate } from "./payments-lab/stripe-b2b-discovery.mjs";
 import { GUARD_PATH, guardEnabled } from "./guards/hosted-guard.mjs";
 import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab/merchant-discovery.mjs";
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
@@ -18,7 +19,7 @@ const cryptoService={
 const directService={id:"aegi-intelligence/direct-json-integrity",title:"AEGI JSON integrity gate",description:directValidation.description,protocol:"x402",endpoint:directValidation.url,keywords:"json schema data integrity validation verification missing required fields duplicate ids order invoice crm workflow agent records",direct_x402:directValidation};
 const merchantAvailable=env=>env?.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT);
 const describeServices=(env)=>[
- ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[])
+ ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[]),stripeOffer
 ];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
@@ -114,6 +115,7 @@ async function mcp(req,env){
   const plan={
    status:"awaiting_approval",execution_authorized:false,provider:paidExecution.provider,actor_id:paidExecution.actor_id,
    native_mcp_x402:nativePlan,
+   stripe_b2b:directEligible?stripeOffer:null,
    direct_x402:directEligible?{...directValidation,request:{method:"POST",url:directValidation.url,json:directArgs},note:"Direct option supports missing fields and duplicate IDs only; max 4096 bytes, 20 fields. Explicit payment approval required."}:null,
    estimated_cost_usd:estimate,estimate_basis:"Two startup events at 2048 MB plus one assumed verification event per record; actual charges may differ.",
    proposed_max_total_charge_usd:budget,
@@ -172,7 +174,7 @@ async function handle(req,env={}){
  if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply({...paidExecution,direct_x402:directValidation});}
  if(path==="/mcp")return mcp(req,env);
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
- if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
+ if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",stripe_b2b:stripeOffer,...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
  if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
  if(path==="/.well-known/x402")return merchantManifest(req,env);
  if(req.method==="GET"&&path==="/llms.txt")return merchantGuide(env);
@@ -198,7 +200,7 @@ async function handle(req,env={}){
  const matched=[...terms].filter(t=>words.has(t));
  const hasCryptoIntent=["optimism","usdc","crypto","blockchain","refund","remboursement","transfert","transfer"].some(t=>terms.has(t));
  return matched.length&&hasCryptoIntent?[{id:cryptoService.id,score:matched.length/terms.size,matched_terms:matched,protocol:cryptoService.protocol,endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification,verified:false,execution_authorized:false}]:[];
-})():[]).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+})():[]).concat(stripeCandidate(terms,count,budget,n.protocols)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
  conversion(req,path==="/match"?"match":"discover",results.length?"candidate_found":"no_candidate");
  recordDiscoveryDemand(terms,results,path,req);
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
