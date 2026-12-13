@@ -31,6 +31,9 @@ export class SandboxUsageLedger {
   if(!sql.exec("PRAGMA table_info(stripe_sandbox_usage)").toArray().some(c=>c.name==="result_json"))
    sql.exec("ALTER TABLE stripe_sandbox_usage ADD COLUMN result_json TEXT");
   sql.exec("CREATE INDEX IF NOT EXISTS stripe_sandbox_period ON stripe_sandbox_usage(customer_ref,month,state,id)");
+  sql.exec(`CREATE TABLE IF NOT EXISTS stripe_sandbox_closed_period (
+    customer_ref TEXT NOT NULL, month TEXT NOT NULL, closed_at TEXT NOT NULL,
+    PRIMARY KEY(customer_ref,month))`);
  }
  get(id){return this.sql.exec("SELECT * FROM stripe_sandbox_usage WHERE id=?",id).toArray()[0];}
  // The caller MUST obtain a new reservation before executing; never execute on a recovered reservation.
@@ -38,8 +41,8 @@ export class SandboxUsageLedger {
  reserve(e){
   validate(e);
   const inserted=this.sql.exec(`INSERT INTO stripe_sandbox_usage(id,customer_ref,month,route,input_digest,state)
-  SELECT ?,?,?,?,?,'reserved' WHERE (SELECT count(*) FROM stripe_sandbox_usage WHERE customer_ref=? AND month=?)<? ON CONFLICT(id) DO NOTHING RETURNING id`,
-  e.id,e.customerRef,e.month,e.route,e.inputDigest,e.customerRef,e.month,this.maxPerPeriod).toArray();
+  SELECT ?,?,?,?,?,'reserved' WHERE (SELECT count(*) FROM stripe_sandbox_usage WHERE customer_ref=? AND month=?)<? AND NOT EXISTS (SELECT 1 FROM stripe_sandbox_closed_period WHERE customer_ref=? AND month=?) ON CONFLICT(id) DO NOTHING RETURNING id`,
+  e.id,e.customerRef,e.month,e.route,e.inputDigest,e.customerRef,e.month,this.maxPerPeriod,e.customerRef,e.month).toArray();
   const row=bound(this.get(e.id),e);
   return {created:inserted.length===1,state:row.state,outcomeDigest:row.outcome_digest,resultJson:row.result_json};
  }
@@ -57,7 +60,22 @@ export class SandboxUsageLedger {
   if(row.state!==state||row.outcome_digest!==outcomeDigest||row.result_json!==resultJson)throw new Error("terminal outcome conflict");
   return {state:row.state,outcomeDigest:row.outcome_digest};
  }
- // A snapshot, not an invoice closing operation. Reconciliation and period freezing are separate future work.
+ // Freeze a past UTC period without creating or charging an invoice.
+ // A single SQL statement excludes unresolved reservations and races with new reservations.
+ sealPeriod({livemode,customerRef,month:period},now=new Date()){
+  if(livemode!==false||!matches(customer,customerRef)||!matches(month,period)||
+     !(now instanceof Date)||!Number.isFinite(now.getTime())||period>=now.toISOString().slice(0,7))
+   throw Error("invalid or open sandbox period");
+  this.sql.exec(`INSERT INTO stripe_sandbox_closed_period(customer_ref,month,closed_at)
+    SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM stripe_sandbox_usage
+      WHERE customer_ref=? AND month=? AND state='reserved')
+    ON CONFLICT(customer_ref,month) DO NOTHING`,
+    customerRef,period,now.toISOString(),customerRef,period);
+  const closed=this.sql.exec("SELECT closed_at FROM stripe_sandbox_closed_period WHERE customer_ref=? AND month=?",customerRef,period).toArray()[0];
+  if(!closed)throw Error("unresolved reservations");
+  return {closedAt:closed.closed_at,events:this.completedEvents({livemode,customerRef,month:period})};
+ }
+ // A snapshot; only a sealed period is immutable. No invoice or charge.
  completedEvents({livemode,customerRef,month:period}){
   if(livemode!==false||!matches(customer,customerRef)||!matches(month,period))throw new Error("invalid sandbox period");
   const rows=this.sql.exec(`SELECT id,route FROM stripe_sandbox_usage
