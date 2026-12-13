@@ -89,6 +89,13 @@ export function createDraftBilling({sql,ledger,apiKey,customerId,livemode,transp
    result=reconcileInvoice(x);
    if(result.status!=="open")fail("unexpected finalized state; reconcile before retry");
   }
+  if(result.status==="paid"){
+   const payments=await call("/invoice_payments?invoice="+encodeURIComponent(row.invoice_id)+"&limit=100");
+   const paid=payments?.data?.filter(p=>p.status==="paid");
+   if(payments?.object!=="list"||payments.has_more!==false||!Array.isArray(paid)||paid.length!==1)fail("payment reconciliation mismatch");
+   const pmt=paid[0];
+   if(pmt.object!=="invoice_payment"||pmt.invoice!==row.invoice_id||pmt.livemode!==false||pmt.amount_paid!==count||pmt.currency!=="usd"||pmt.payment?.type!=="payment_intent"||!/^pi_[A-Za-z0-9]+$/.test(pmt.payment.payment_intent??""))fail("payment binding mismatch");
+  }
   return result;
  };
 }
