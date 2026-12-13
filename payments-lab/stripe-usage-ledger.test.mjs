@@ -56,3 +56,32 @@ test("reservation and terminal state survive database reopen",()=>{
 });
 
 test("reservation cap is fail closed and allows existing retries",()=>{const db=new DatabaseSync(":memory:");try{const l=make(db,1);const e=event();l.reserve(e);assert.throws(()=>l.reserve(event("d")));assert.equal(l.reserve(e).created,false);assert.equal(l.reserve(event("e",{month:"2027-01"})).created,true);}finally{db.close();}});
+
+const closeDate=new Date("2027-01-02T00:00:00Z");
+test("seal excludes unresolved reservations and current or future periods",()=>withDb(l=>{
+ const e=event();l.reserve(e);
+ assert.throws(()=>l.sealPeriod(period,closeDate),/unresolved/);
+ assert.throws(()=>l.sealPeriod(period,new Date("2026-12-31T23:59:59Z")),/open sandbox period/);
+ assert.throws(()=>l.sealPeriod({...period,livemode:true},closeDate));
+ l.finish(e,outcome("failed"));
+ assert.equal(l.sealPeriod(period,closeDate).events.length,0);
+}));
+test("sealed period is immutable, idempotent and existing results remain recoverable",()=>withDb(l=>{
+ const e=event();l.reserve(e);l.finish(e,outcome());
+ const first=l.sealPeriod(period,closeDate);
+ assert.equal(first.events.length,1);
+ assert.deepEqual(l.sealPeriod(period,new Date("2027-02-01T00:00:00Z")),first);
+ assert.throws(()=>l.reserve(event("d")));
+ assert.equal(l.reserve(e).state,"completed");assert.equal(l.reserve(e).created,false);
+ assert.equal(l.reserve(event("e",{customerRef:"other"})).created,true);
+ assert.equal(l.reserve(event("f",{month:"2027-01"})).created,true);
+ assert.equal(buildSandboxPreview({...period,events:first.events}).total_minor,1);
+}));
+test("period seal survives durable database reopen",()=>{
+ const dir=mkdtempSync(join(tmpdir(),"aegi-stripe-seal-"));const file=join(dir,"usage.sqlite");let db;
+ try{db=new DatabaseSync(file);let l=make(db);const e=event();l.reserve(e);l.finish(e,outcome());
+ const first=l.sealPeriod(period,closeDate);db.close();db=null;
+ db=new DatabaseSync(file);l=make(db);assert.deepEqual(l.sealPeriod(period,closeDate),first);
+ assert.throws(()=>l.reserve(event("d")));assert.equal(l.reserve(e).state,"completed");
+ }finally{if(db)db.close();rmSync(dir,{recursive:true,force:true});}
+});
