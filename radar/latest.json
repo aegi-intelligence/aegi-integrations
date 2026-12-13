@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-13T08:13:41.463224+00:00",
+  "timestamp": "2026-12-13T19:27:19.181938+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 29,
+  "unique_signals": 35,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 18,
-      "last_7d": 17,
+      "sample_count_30d": 24,
+      "last_7d": 23,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 7,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,34 +34,46 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/CherryHQ/cherry-studio/issues/27540",
-        "https://github.com/phatnguyen975/tripmind/issues/617",
-        "https://github.com/fmadore/Kalamu/issues/455",
-        "https://github.com/ma7hu3/BankScamShield/issues/12",
-        "https://github.com/pingcap/tidb/issues/74624"
+        "https://github.com/swigerb/MediaMatch/issues/47",
+        "https://github.com/swigerb/MediaMatch/issues/46",
+        "https://github.com/swigerb/MediaMatch/issues/44",
+        "https://github.com/swigerb/MediaMatch/issues/42",
+        "https://github.com/AdrianBinDC/syndicrate/issues/45"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 8,
-      "last_7d": 8,
+      "sample_count_30d": 12,
+      "last_7d": 12,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 7,
-      "purchase_language_count": 1,
+      "engagement_sum": 1,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/mccreeper1318/fragstealers/issues/55",
-        "https://github.com/aviaratech/ai-delivery/issues/437",
-        "https://github.com/docker/desktop-feedback/issues/925",
-        "https://github.com/ruchira-edirisinghe/sihela-keyboard/issues/120",
-        "https://github.com/zardonc/lexique/issues/259"
+        "https://github.com/metakgp/iqps-go/issues/162",
+        "https://github.com/mssuf/madokmukto/issues/7",
+        "https://github.com/aomarai/delta/issues/127",
+        "https://github.com/Dicklesworthstone/franken_agent_detection/issues/40",
+        "https://github.com/th3raid0r/u-forge.ai/issues/170"
       ]
     },
     "workflow_reliability": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
+    },
+    "service_discovery": {
       "sample_count_30d": 1,
       "last_7d": 1,
       "previous_7d": 0,
@@ -74,24 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/r0w4n/central-ai-workflow/issues/152"
-      ]
-    },
-    "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/stablyai/orca/issues/66677",
-        "https://github.com/openonion/connectonion/issues/3733"
+        "https://github.com/Dicklesworthstone/franken_agent_detection/issues/40"
       ]
     }
   },
