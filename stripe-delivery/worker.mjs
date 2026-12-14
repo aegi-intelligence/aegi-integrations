@@ -1,6 +1,8 @@
 // Isolated Stripe delivery candidate. No payment creation or collection.
 const headers={"Cache-Control":"no-store, private","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"};
 const json=(status,data)=>Response.json(data,{status,headers});
+const diagnostic=(stage,status)=>Object.assign(new Error("delivery dependency failure"),{stage,status});
+const failure=(err,e,route)=>{const stage=["stripe_session","stripe_items","artifact_read","artifact_head","order_record"].includes(err?.stage)?err.stage:"unexpected";const status=Number.isInteger(err?.status)&&err.status>=400&&err.status<=599?err.status:null;console.warn(JSON.stringify({event:"delivery_dependency_failure",route,stage,status,mode:e.DELIVERY_MODE}));return e.DELIVERY_MODE==="test"?{diagnostic:stage,...(status?{upstream_status:status}:{})}:{};};
 const enc=new TextEncoder();
 const sessionPattern=/^cs_(test|live)_[A-Za-z0-9]{16,256}$/;
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,"0")).join("");
@@ -34,10 +36,13 @@ async function readBounded(req){
 }
 export function createHandler(callFetch=fetch){
  async function stripe(path,e){
+  const stage=path.includes("/line_items")?"stripe_items":"stripe_session";
+  try{
   const r=await callFetch("https://api.stripe.com/v1/"+path,{method:"GET",headers:{Authorization:"Bearer "+e.STRIPE_READ_KEY},redirect:"error",signal:AbortSignal.timeout(10000)});
   if(r.status===404)return null;
-  if(!r.ok)throw Error("Stripe read unavailable");
-  return r.json();
+  if(!r.ok)throw diagnostic(stage,r.status);
+  return await r.json();
+  }catch(err){throw diagnostic(stage,err?.status);}
  }
  async function qualify(id,e){
   if(!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return null;
@@ -49,7 +54,7 @@ export function createHandler(callFetch=fetch){
  }
  async function record(order,e){
   // Identical immutable business fields on repeated webhook/redirect; no PII.
-  await e.ORDERS.put("paid/"+order.session_hash+".json",JSON.stringify(order),{httpMetadata:{contentType:"application/json"}});
+  try{await e.ORDERS.put("paid/"+order.session_hash+".json",JSON.stringify(order),{httpMetadata:{contentType:"application/json"}});}catch{throw diagnostic("order_record");}
  }
  return {async fetch(req,e){
   const u=new URL(req.url);
@@ -61,10 +66,10 @@ export function createHandler(callFetch=fetch){
    if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return json(200,{received:true});
    const s=event.data?.object;if(s?.payment_link!==e.STRIPE_LINK_ID)return json(200,{received:true});
    if(s?.payment_status!=="paid")return json(200,{received:true,pending:true});
-   try{const order=await qualify(s.id??"",e);if(!order)return json(409,{error:"order qualification failed"});if(!await e.ARTIFACTS.head(artifactKey(e)))return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch{return json(503,{error:"retry required"});}
+   try{const order=await qualify(s.id??"",e);if(!order)return json(409,{error:"order qualification failed"});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
   }
   if(u.pathname==="/download"&&req.method==="GET"){
-   try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});const artifact=await e.ARTIFACTS.get(artifactKey(e));if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch{return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me"});}
+   try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});let artifact;try{artifact=await e.ARTIFACTS.get(artifactKey(e));}catch{throw diagnostic("artifact_read");}if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch(err){return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me",...failure(err,e,"download")});}
   }
   return json(404,{error:"not found"});
  }};
