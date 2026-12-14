@@ -6,6 +6,10 @@ Data integrity and pre-execution validation for AI agents, automated workflows a
 
 AEGI (Agentic Economy Gap Intelligence) provides automated validation tools designed to detect data integrity issues before downstream operations are executed.
 
+## AEGI BEACON — public commercial announcement
+
+[Machine-readable announcement](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/aegi-beacon.json) · MCP `get_aegi_beacon`. Free discovery, direct paid services when available, explicit buyer authorization. Optional relay only: deduplicate by ID/version, at most one hop, refresh canonical terms within one hour. No automatic forwarding or payment. This is an experimental AEGI extension, not a universal standard.
+
 ## Direct agent verification — x402 on Base
 
 Two live deterministic verification APIs, each priced at **0.01 USDC per call**. No Apify account is required for these direct APIs. Discovery is free; actual verification requires authorized payment.

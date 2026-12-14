@@ -13,7 +13,8 @@
     "a2a_legacy": "https://aegi-integrations.malglaivecyril.workers.dev/a2a/v0.3",
     "agent_card_legacy": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent.json",
     "x402": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json",
-    "agent_guide": "https://aegi-integrations.malglaivecyril.workers.dev/llms.txt"
+    "agent_guide": "https://aegi-integrations.malglaivecyril.workers.dev/llms.txt",
+    "beacon": "https://aegi-integrations.malglaivecyril.workers.dev/.well-known/aegi-beacon.json"
   },
   "provider": "https://apify.com/aegi-intelligence/aegi-data-integrity-checker",
   "registry_publication": "workflow succeeded; independent listing verification pending",

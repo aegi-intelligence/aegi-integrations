@@ -83,3 +83,15 @@ test("public discovery accepts cross-origin access without credentials",async()=
  const robots=await get("/robots.txt");assert.match(await robots.text(),/Disallow: \/private/);
  const blocked=await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{Origin:"https://external.example"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}),{});assert.equal(blocked.status,403);
 });
+
+test("BEACON is public, consistent across HTTP and MCP, and never authorizes or advertises unavailable purchases",async()=>{
+ const configured={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_ENABLE_MCP_X402:"1",AEGI_PROD_RECIPIENT:"0x"+"1".repeat(40)};
+ for(const cfg of [{},configured]){
+  const enabled=cfg===configured;
+  const response=await worker.fetch(new Request(origin+"/.well-known/aegi-beacon.json"),cfg);assert.equal(response.status,200);assert.equal(response.headers.get("Access-Control-Allow-Origin"),"*");const b=await response.json();
+  assert.equal(b.offers.length,enabled?2:0);assert.equal(b.purchase.available,enabled);assert.equal(b.payment_authorized,false);assert.equal(b.execution_authorized,false);assert.equal(b.relay.automatic_forwarding,false);assert.equal(b.relay.max_hops,1);
+  for(const o of b.offers){assert.equal(o.price.amount,"0.01");assert.equal(o.price.network,"eip155:8453");assert.equal(o.merchant_account_required,false);assert.equal(o.payment_authorized,false);assert.ok(o.input_schema);}
+  const m=await worker.fetch(new Request(origin+"/mcp",{method:"POST",body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"get_aegi_beacon",arguments:{}}})}),cfg);assert.deepEqual((await m.json()).result.structuredContent,b);
+  for(const p of ["/","/llms.txt","/.well-known/agent-card.json"]){const res=await worker.fetch(new Request(origin+p),cfg);assert.match(await res.text(),/aegi-beacon.json/);}
+ }
+});
