@@ -74,3 +74,19 @@ test("live configuration uses dedicated credentials, never falls back to test bi
  const paid=createHandler(async(url,opts)=>{assert.equal(opts.headers.Authorization,"Bearer rk_live_synthetic");return Response.json(url.includes("/line_items")?i:s);});
  const res=await paid.fetch(new Request("https://example.test/download?session_id="+liveId),{...liveBindings,DELIVERY_MODE:"live"});assert.equal(res.status,200);assert.equal(res.headers.get("Content-Disposition"),'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"');
 });
+
+test("signed thin checkout notification verifies session with Stripe and ignores unrelated or pending payments",async()=>{
+ const writes=[],calls=[];
+ const e={...env,ORDERS:{put:async(k)=>writes.push(k)}};
+ const raw=JSON.stringify({object:"v2.core.event",type:"v1.checkout.session.completed",livemode:false,related_object:{id,type:"checkout.session",url:"https://example.test/never"}});
+ const req=async()=>new Request("https://example.test/webhook",{method:"POST",body:raw,headers:{"Stripe-Signature":await signed(raw)}});
+ const h=createHandler(async url=>{calls.push(url);assert.ok(url.startsWith("https://api.stripe.com/v1/checkout/sessions/"));return Response.json(url.includes("/line_items")?items:session);});
+ assert.equal((await h.fetch(await req(),e)).status,200);assert.equal(calls.length,2);assert.equal(writes.length,1);
+ for(const patch of [{payment_link:"plink_other"},{payment_status:"unpaid"}]){
+   const r=await make({...session,...patch}).fetch(await req(),e);assert.equal(r.status,200);
+ }
+ assert.equal(writes.length,1);
+ const wrong=raw.replace(id,"cs_live_abcdefghijklmnopqrstuv");
+ const bad=new Request("https://example.test/webhook",{method:"POST",body:wrong,headers:{"Stripe-Signature":await signed(wrong)}});
+ assert.equal((await h.fetch(bad,e)).status,400);
+});
