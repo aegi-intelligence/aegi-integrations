@@ -1,0 +1,53 @@
+name: Commercial ingress release qualification
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - worker.mjs
+      - .github/workflows/commercial-ingress-release.yml
+permissions:
+  contents: read
+jobs:
+  unsigned-release-probe:
+    if: github.event_name == 'push' || github.event.pull_request.number == 48
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify public discovery and unsigned challenge
+        env:
+          PRODUCTION: ${{ github.event_name == 'push' }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const production=process.env.PRODUCTION==='true';
+          // PR 48 runtime commit 4378aec, immutable Cloudflare preview ID 242d8905.
+          // This workflow-only follow-up leaves its Worker source unchanged.
+          const base=production?'https://aegi-integrations.malglaivecyril.workers.dev':'https://242d8905-aegi-integrations.malglaivecyril.workers.dev';
+          const ua='AEGI-controlled-commercial-release/1.0';
+          const synthetic={records:[{id:'release-probe'}],requiredFields:['id']};
+          async function request(path,options={}){
+            return fetch(base+path,{...options,redirect:'error',headers:{'User-Agent':ua,...options.headers},signal:AbortSignal.timeout(10000)});
+          }
+          async function probe(){
+            const robots=await request('/robots.txt');assert.equal(robots.status,200);assert.match(await robots.text(),/User-agent: \*/);assert.equal(robots.headers.get('access-control-allow-origin'),'*');
+            const preflight=await request('/catalog',{method:'OPTIONS',headers:{Origin:'https://external.example','Access-Control-Request-Method':'GET'}});assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),'*');assert.equal(preflight.headers.get('access-control-allow-credentials'),null);
+            for(const path of ['/health','/catalog','/openapi.json','/.well-known/agent-card.json','/llms.txt']){
+              const r=await request(path);assert.equal(r.status,200,path);assert.equal(r.headers.get('access-control-allow-origin'),'*',path);
+            }
+            const manifest=await request('/.well-known/x402.json');assert.equal(manifest.status,production?200:503);assert.equal(manifest.headers.get('access-control-allow-origin'),'*');
+            const e=await request('/execute');assert.equal(e.status,200);const plan=await e.json();assert.equal(plan.recommended_option,production?'direct_x402':'apify');assert.equal(Boolean(plan.direct_x402),production);assert.equal(plan.payment_authorized,false);
+            const m=await request('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'prepare_json_validation',arguments:synthetic}})});
+            assert.equal(m.status,200);const result=(await m.json()).result;const p=result.structuredContent;assert.equal(p.recommended_option,production?'direct_x402':'apify');assert.equal(p.payment_authorized,false);assert.equal(p.execution_authorized,false);assert.equal(p.choose_one,true);assert.equal(Boolean(p.direct_x402),production);
+            if(production){assert.equal(p.purchase_options[0].merchant_account_required,false);assert.equal(p.purchase_options[0].price.amount,'0.01');}
+            const c=await request('/validate-json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(synthetic)});
+            assert.equal(c.status,402);assert.equal(c.headers.get('payment-response'),null);
+            const terms=JSON.parse(Buffer.from(c.headers.get('payment-required'),'base64').toString('utf8'));assert.equal(terms.x402Version,2);assert.ok(terms.accepts.some(a=>a.amount===(production?'10000':'1000')&&a.network===(production?'eip155:8453':'eip155:84532')));
+            console.log('QUALIFIED',production?'production':'preview',base,'public discovery, no-account routing when enabled, unsigned configured challenge; no payment signed or executed');
+          }
+          for(let i=0;;i++){try{await probe();break;}catch(e){if(i>=5)throw e;console.log('Deployment not yet qualified; retrying',e.message);await new Promise(r=>setTimeout(r,15000));}}
+          JS
