@@ -36,3 +36,13 @@ test("webhook and redirect record the same non-PII order key",async()=>{
  assert.equal((await make().fetch(download(),e)).status,200);
  assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);assert.ok(!keys[0].includes(id));
 });
+
+test("sandbox and live use distinct artifact keys and filenames",async()=>{
+ const keys=[];const a={head:async k=>{keys.push(k);return {}},get:async k=>{keys.push(k);return {body:"synthetic zip"}}};
+ const r=await make().fetch(download(),{...env,ARTIFACTS:a});
+ assert.equal(r.status,200);assert.equal(r.headers.get("Content-Disposition"),'attachment; filename="AEGI-TEST-FIXTURE.zip"');
+ const liveId="cs_live_abcdefghijklmnopqrstuv";const liveSession={...session,id:liveId,livemode:true};
+ const live=await make(liveSession).fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic",ARTIFACTS:a});
+ assert.equal(live.status,200);assert.equal(live.headers.get("Content-Disposition"),'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"');
+ assert.deepEqual(keys,["workflow-guard-test-fixture.zip","workflow-guard-v1.0.zip"]);
+});
