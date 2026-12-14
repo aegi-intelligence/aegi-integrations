@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHandler,isPaidOrder,verifySignature} from "./worker.mjs";
+const id="cs_test_abcdefghijklmnopqrstuv";
+const env={DELIVERY_ENABLED:"1",DELIVERY_MODE:"test",STRIPE_READ_KEY:"rk_test_synthetic",STRIPE_WEBHOOK_SECRET:"whsec_synthetic",STRIPE_LINK_ID:"plink_test",STRIPE_PRICE_ID:"price_test",ARTIFACTS:{head:async()=>({}),get:async()=>({body:"synthetic zip"})},ORDERS:{put:async()=>{}}};
+const session={object:"checkout.session",id,livemode:false,mode:"payment",status:"complete",payment_status:"paid",payment_link:"plink_test",currency:"usd",amount_subtotal:4900,amount_total:4900,payment_intent:{status:"succeeded",currency:"usd",amount_received:4900,latest_charge:{paid:true,captured:true,refunded:false,amount_refunded:0,disputed:false}}};
+const items={has_more:false,data:[{quantity:1,price:{id:"price_test"},amount_subtotal:4900}]};
+const make=(s=session,i=items)=>createHandler(async url=>Response.json(url.includes("/line_items")?i:s));
+const download=()=>new Request("https://example.test/download?session_id="+id);
+test("paid matching session qualifies",()=>assert.equal(isPaidOrder(session,items,env),true));
+test("wrong link, price, amount, mode, unpaid, refunded or disputed never qualify",()=>{
+ for(const patch of [{payment_link:"plink_other"},{amount_subtotal:1},{livemode:true},{payment_status:"unpaid"},{mode:"subscription"},{payment_intent:{...session.payment_intent,latest_charge:{...session.payment_intent.latest_charge,amount_refunded:1}}},{payment_intent:{...session.payment_intent,latest_charge:{...session.payment_intent.latest_charge,disputed:true}}}])assert.equal(isPaidOrder({...session,...patch},items,env),false);
+ assert.equal(isPaidOrder(session,{...items,data:[{...items.data[0],price:{id:"price_other"}}]},env),false);
+});
+test("disabled fails closed; paid download works; wrong or unpaid denied",async()=>{
+ assert.equal((await make().fetch(download(),{...env,DELIVERY_ENABLED:"0"})).status,503);
+ assert.equal((await make().fetch(download(),env)).status,200);
+ assert.equal((await make({...session,payment_status:"unpaid"}).fetch(download(),env)).status,403);
+ assert.equal((await make().fetch(download(),{...env,ARTIFACTS:{get:async()=>null}})).status,503);
+});
+async function signed(raw,time=Math.floor(Date.now()/1000)){
+ const encoder=new TextEncoder(),key=await crypto.subtle.importKey("raw",encoder.encode(env.STRIPE_WEBHOOK_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const mac=await crypto.subtle.sign("HMAC",key,encoder.encode(time+"."+raw));
+ return "t="+time+",v1="+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("");
+}
+test("webhook rejects invalid and stale signatures",async()=>{
+ const raw="{}",sig=await signed(raw,Math.floor(Date.now()/1000)-301);
+ assert.equal(await verifySignature(raw,sig,env.STRIPE_WEBHOOK_SECRET),false);
+ assert.equal((await make().fetch(new Request("https://example.test/webhook",{method:"POST",body:raw,headers:{"Stripe-Signature":"bad"}}),env)).status,400);
+});
+test("webhook and redirect record the same non-PII order key",async()=>{
+ const keys=[],e={...env,ORDERS:{put:async(k)=>keys.push(k)}};
+ const raw=JSON.stringify({type:"checkout.session.completed",livemode:false,data:{object:session}});
+ const req=new Request("https://example.test/webhook",{method:"POST",body:raw,headers:{"Stripe-Signature":await signed(raw)}});
+ assert.equal((await make().fetch(req,e)).status,200);
+ assert.equal((await make().fetch(download(),e)).status,200);
+ assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);assert.ok(!keys[0].includes(id));
+});
