@@ -59,7 +59,7 @@
       "name": "AEGI Workflow Guard V1.0",
       "kind": "downloadable_software",
       "availability": "public_listing",
-      "purchase_url": "https://aegis53.gumroad.com/l/workflow-guard",
+      "purchase_url": "https://buy.stripe.com/8x200i9pj10M2FHaa8ao800",
       "price": {
         "currency": "USD",
         "amount": 49,
@@ -78,7 +78,17 @@
         "not certified security or antifraud",
         "review applicable license before purchase"
       ],
-      "checkout": "human approval through Gumroad; no payment executed by this catalog"
+      "checkout": "Choose one checkout only with explicit customer approval; discovery does not authorize or execute a purchase. Delivery support: aegi.intelligence@proton.me.",
+      "purchase_options": [
+        {
+          "provider": "Stripe",
+          "url": "https://buy.stripe.com/8x200i9pj10M2FHaa8ao800"
+        },
+        {
+          "provider": "Gumroad",
+          "url": "https://aegis53.gumroad.com/l/workflow-guard"
+        }
+      ]
     },
     {
       "id": "aegi-data-integrity-checker",
