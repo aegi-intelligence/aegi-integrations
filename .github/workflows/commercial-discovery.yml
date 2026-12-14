@@ -1,0 +1,27 @@
+name: Commercial discovery regression
+on:
+  pull_request:
+    paths:
+      - 'worker.mjs'
+      - 'payments-lab/**'
+      - 'broadcast/commercial-offers.json'
+      - '.github/workflows/commercial-discovery.yml'
+permissions:
+  contents: read
+jobs:
+  commercial-discovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: |
+          cat > /tmp/aegi-loader.mjs <<'LOADER'
+          export async function resolve(specifier, context, nextResolve) {
+            if (specifier === 'cloudflare:workers') return {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true};
+            return nextResolve(specifier,context);
+          }
+          LOADER
+          node --experimental-loader /tmp/aegi-loader.mjs --test payments-lab/workflow-commercial-discovery.test.mjs tests/merchant-discovery.test.mjs
