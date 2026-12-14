@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-13",
+  "updated": "2026-12-14",
   "publisher": "AEGI Intelligence",
   "purpose": "Public offer information for human and machine-assisted product discovery. This file is descriptive only and does not authorize or execute purchases.",
   "offers": [
@@ -101,7 +101,7 @@
       "id": "aegi-json-validation-b2b-v1",
       "name": "AEGI JSON Integrity Validation — Stripe B2B",
       "kind": "hosted_validation",
-      "availability": "invitation_only",
+      "availability": "open_onboarding_request",
       "status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/health",
       "onboarding": "aegi.intelligence@proton.me",
       "price": {
@@ -118,8 +118,9 @@
         "draft billing not yet activated",
         "no autonomous enrollment or automatic collection"
       ],
-      "checkout": "Contact AEGI for individual B2B onboarding; status endpoint is read-only and does not authorize payment",
-      "automatic_payments": false
+      "checkout": "Any interested B2B customer may contact AEGI for contract approval without prior invitation; status endpoint is read-only and does not authorize payment",
+      "automatic_payments": false,
+      "invitation_required": false
     }
   ],
   "automatic_payments": false
