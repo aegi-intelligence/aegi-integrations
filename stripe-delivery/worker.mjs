@@ -5,7 +5,8 @@ const enc=new TextEncoder();
 const sessionPattern=/^cs_(test|live)_[A-Za-z0-9]{16,256}$/;
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,"0")).join("");
 const hash=async v=>hex(await crypto.subtle.digest("SHA-256",enc.encode(v)));
-const fixedZip="workflow-guard-v1.0.zip";
+const artifactKey=e=>e.DELIVERY_MODE==="test"?"workflow-guard-test-fixture.zip":"workflow-guard-v1.0.zip";
+const downloadName=e=>e.DELIVERY_MODE==="test"?"AEGI-TEST-FIXTURE.zip":"AEGI-Workflow-Guard-v1.0.zip";
 const validConfig=e=>["test","live"].includes(e.DELIVERY_MODE)&&e.DELIVERY_ENABLED==="1"&&typeof e.STRIPE_READ_KEY==="string"&&e.STRIPE_READ_KEY.startsWith("rk_"+e.DELIVERY_MODE+"_")&&/^plink_[A-Za-z0-9]+$/.test(e.STRIPE_LINK_ID??"")&&/^price_[A-Za-z0-9]+$/.test(e.STRIPE_PRICE_ID??"")&&/^whsec_[A-Za-z0-9]+$/.test(e.STRIPE_WEBHOOK_SECRET??"")&&e.ARTIFACTS&&e.ORDERS;
 export function isPaidOrder(s,items,e){
  const p=s?.payment_intent,c=p?.latest_charge,l=items?.data?.[0];
@@ -60,10 +61,10 @@ export function createHandler(callFetch=fetch){
    if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return json(200,{received:true});
    const s=event.data?.object;if(s?.payment_link!==e.STRIPE_LINK_ID)return json(200,{received:true});
    if(s?.payment_status!=="paid")return json(200,{received:true,pending:true});
-   try{const order=await qualify(s.id??"",e);if(!order)return json(409,{error:"order qualification failed"});if(!await e.ARTIFACTS.head(fixedZip))return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch{return json(503,{error:"retry required"});}
+   try{const order=await qualify(s.id??"",e);if(!order)return json(409,{error:"order qualification failed"});if(!await e.ARTIFACTS.head(artifactKey(e)))return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch{return json(503,{error:"retry required"});}
   }
   if(u.pathname==="/download"&&req.method==="GET"){
-   try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});const artifact=await e.ARTIFACTS.get(fixedZip);if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"'}});}catch{return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me"});}
+   try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});const artifact=await e.ARTIFACTS.get(artifactKey(e));if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch{return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me"});}
   }
   return json(404,{error:"not found"});
  }};
