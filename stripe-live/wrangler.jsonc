@@ -21,8 +21,6 @@
     }
   ],
   "vars": {
-    "AEGI_LIVE_ENABLED": "0",
-    "AEGI_LIVE_DRAFT_ENABLED": "0",
     "AEGI_LIVE_ACCOUNT_ID": "acct_1Ulr2KCedOwulQvi"
   },
   "keep_vars": true,
