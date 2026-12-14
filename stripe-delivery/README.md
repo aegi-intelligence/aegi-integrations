@@ -13,3 +13,7 @@ Before activation:
 6. Only after full end-to-end sandbox proof, configure matching live credentials and link/price, inspect tax configuration and activate the existing $49 payment link. Then advertise it in the catalog and verify public purchase and delivery. Keep a rollback path (deactivate link before disabling delivery; honor existing orders).
 
 Tests: node --test stripe-delivery/worker.test.mjs. Mock-only; no Stripe calls, costs or actual delivery.
+
+## Cloudflare initial deployment
+
+Deploy the `fix/stripe-workflow-guard-delivery` branch with root directory `stripe-delivery` and `npx wrangler deploy --name aegi-stripe-delivery --config wrangler.jsonc`. Initial deployment is disabled in test mode; verify `/health` and both private R2 bindings before adding test credentials. Do not retry the earlier failed `main` build.
