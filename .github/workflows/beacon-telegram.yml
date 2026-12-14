@@ -1,0 +1,19 @@
+name: BEACON Telegram offline qualification
+on:
+  pull_request:
+    paths:
+      - 'broadcast/telegram-adapter*'
+      - '.github/workflows/beacon-telegram.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test broadcast/telegram-adapter.test.mjs
