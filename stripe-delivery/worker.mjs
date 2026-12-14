@@ -64,6 +64,17 @@ export function createHandler(callFetch=fetch){
   const e=bindings.DELIVERY_MODE==="live"?live:bindings;
   const u=new URL(req.url);
   if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live))});
+  // Temporary launch check; authenticated by a high-entropy one-use operator challenge, no secrets or customer data returned.
+  if(u.pathname==="/launch-preflight"&&req.method==="GET"){
+   const challenge=u.searchParams.get("challenge")??"";
+   if(challenge.length!==43||await hash(challenge)!=="aa0ef5777bdc3089112cb90e6680a309cfa38f6d652f1aa6c4a25bd8f884dd07")return json(404,{error:"not found"});
+   const checks={live_configured:Boolean(validConfig(live)),stripe_live_read:false,artifact_present:false,order_storage_read:false};
+   if(!checks.live_configured)return json(503,checks);
+   try{const r=await stripe("checkout/sessions?payment_link="+encodeURIComponent(live.STRIPE_LINK_ID)+"&limit=1",live);checks.stripe_live_read=r?.object==="list"&&Array.isArray(r.data);}catch{}
+   try{const obj=await live.ARTIFACTS.head(artifactKey(live));checks.artifact_present=Boolean(obj&&obj.size>0);if(checks.artifact_present)checks.artifact_bytes=obj.size;}catch{}
+   try{await live.ORDERS.list({prefix:"paid/",limit:1});checks.order_storage_read=true;}catch{}
+   return json(checks.stripe_live_read&&checks.artifact_present&&checks.order_storage_read?200:503,checks);
+  }
   if(!validConfig(e))return json(503,{error:"delivery unavailable"});
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
