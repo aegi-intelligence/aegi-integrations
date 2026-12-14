@@ -22,8 +22,5 @@
       "binding": "ORDERS",
       "bucket_name": "aegi-stripe-orders"
     }
-  ],
-  "build": {
-    "command": "node seed-test-fixture.mjs"
-  }
+  ]
 }
