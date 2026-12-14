@@ -15,7 +15,7 @@ async function body(r){
  const bytes=new Uint8Array(total);let n=0;for(const c of chunks){bytes.set(c,n);n+=c.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
-const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,onboarding:"aegi.intelligence@proton.me"};
+const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
  async fetch(r){
@@ -56,7 +56,7 @@ export class AegiLivePilotJournal extends DurableObject{
 }
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
- if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"invitation_only":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
+ if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
  // Reject unauthenticated traffic at the edge before allocating a journal.

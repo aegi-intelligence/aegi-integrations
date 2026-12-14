@@ -35,6 +35,9 @@ jobs:
           const base='http://127.0.0.1:8793';
           const health=await (await fetch(base+'/health')).json();
           assert.equal(health.status,'onboarding_pending');
+          assert.equal(health.invitation_required,false);
+          assert.equal(health.onboarding_method,'contact_for_contract_approval');
+          assert.equal(health.automatic_registration,false);
           assert.equal(health.usage_enabled,false);
           assert.equal(health.draft_enabled,false);
           assert.equal(health.collection_enabled,false);
