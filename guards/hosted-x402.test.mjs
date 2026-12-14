@@ -31,10 +31,11 @@ const payment=()=>({guard:"payment",intent:command,policy:envelope("mandate",pol
 const execution=()=>({guard:"execution",intent:command,policy:envelope("mandate",policy)});
 const proofCheck=()=>{const e={...binding,source:"ledger",resultDigest:"sha256:"+"a".repeat(64)};return {guard:"proof",expected:envelope("expectation",e),evidence:envelope("receipt",{...e,status:"confirmed",final:true})}};
 const proof=()=>({x402Version:2,resource:{url:GUARD_URL},accepted:{network,scheme:"exact",asset,amount:"10000",payTo:address},payload:{authorization:{from:payer,to:address,nonce,value:"10000"}}});
-function fixture(t,{settleFails=false,enabled=true}={}){
+function fixture(t,{settleFails=false,enabled=true,bell=false,bellFails=false}={}){
  const db=new DatabaseSync(":memory:");const sql={exec(q,...args){if(q.startsWith("CREATE TABLE")){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);const rows=st.all(...args);return {toArray:()=>rows,one:()=>rows[0]}}};
- const counts={verify:0,settle:0,rpc:0};const original=globalThis.fetch;
+ const counts={verify:0,settle:0,rpc:0,bell:0};const notices=[],pending=[];const original=globalThis.fetch;
  globalThis.fetch=async(url,opts)=>{
+  if(String(url).startsWith("https://api.telegram.org/")){counts.bell++;notices.push(JSON.parse(opts.body));if(bellFails)throw Error("synthetic delivery error");return Response.json({ok:true});}
   if(String(url).endsWith("/verify")){counts.verify++;return Response.json({isValid:true});}
   if(String(url).endsWith("/settle")){counts.settle++;return Response.json(settleFails?{success:false}:{success:true,network,transaction:tx});}
   const body=JSON.parse(opts.body);counts.rpc++;
@@ -43,10 +44,11 @@ function fixture(t,{settleFails=false,enabled=true}={}){
   throw Error("unexpected mock RPC");
  };
  const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:address,AEGI_ENABLE_GUARD_PILOT:enabled?"1":"0",AEGI_GUARD_TRUST_KEYS:JSON.stringify(keys.map(({purpose,key})=>({keyId:purpose,scope,purpose,rawPublicKey:key.publicKey.export({format:"jwk"}).x})))};
- const journal=new AegiPaymentJournal({storage:{sql,sync:async()=>{}}},env);
+ if(bell)Object.assign(env,{TELEGRAM_BOT_TOKEN:"123456:synthetic_test_only",TELEGRAM_CHAT_ID:"1234567890"});
+ const journal=new AegiPaymentJournal({storage:{sql,sync:async()=>{}},waitUntil:p=>pending.push(p)},env);
  env.AEGI_PAYMENT_JOURNAL={getByName:()=>journal};
  t.after(()=>{globalThis.fetch=original;db.close()});
- return {env,counts,db};
+ return {env,counts,db,notices,pending};
 }
 function call(env,body,p=null,path=GUARD_URL,key=null){
  const headers={"Content-Type":"application/json"};
@@ -81,4 +83,22 @@ test("MCP pilot hidden when disabled and shares x402 journal when enabled",async
  const p=proof();p.resource.url=GUARD_MCP_RESOURCE;
  const paid=await invoke({"x402/payment":p});assert.equal(paid.structuredContent.status,"PASS");assert.equal(paid._meta["x402/payment-response"].success,true);
  const again=await invoke({"x402/payment":p});assert.equal(again.structuredContent.recovered,true);assert.equal(counts.settle,1);
+});
+
+test("BELL sends one private notification only after a new recorded mainnet settlement",async t=>{
+ const {env,counts,db,notices,pending}=fixture(t,{bell:true});
+ const b=payment(),p=proof();
+ assert.equal((await call(env,b)).status,402);assert.equal(counts.bell,0);
+ assert.equal((await call(env,b,p)).status,200);await Promise.all(pending);
+ assert.ok(db.prepare("SELECT settlement FROM calls").get().settlement);assert.equal(counts.bell,1);
+ assert.equal(notices[0].chat_id,"1234567890");assert.match(notices[0].text,/0\.01 USDC/);assert.match(notices[0].text,/Hosted Guard/);
+ assert.equal((await call(env,b,p)).status,200);await Promise.all(pending);assert.equal(counts.bell,1);assert.equal(counts.settle,1);
+});
+test("BELL failure does not alter payment result or cause another charge",async t=>{
+ const {env,counts,pending}=fixture(t,{bell:true,bellFails:true});const b=payment(),p=proof();
+ const res=await call(env,b,p);assert.equal(res.status,200);assert.ok(res.headers.get("PAYMENT-RESPONSE"));await Promise.all(pending);assert.equal(counts.bell,1);
+ assert.equal((await call(env,b,p)).status,200);assert.equal(counts.settle,1);assert.equal(counts.bell,1);
+});
+test("uncertain settlement never triggers BELL",async t=>{
+ const {env,counts,pending}=fixture(t,{bell:true,settleFails:true});assert.equal((await call(env,payment(),proof())).status,409);await Promise.all(pending);assert.equal(counts.bell,0);
 });

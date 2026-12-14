@@ -322,6 +322,27 @@ function verifyTransferInner(request, env) {
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
 
+// Optional owner-only notification. Never part of the payment decision.
+async function sendSaleBell(env, {network,amount,path,source}) {
+  if(network!=="eip155:8453"||source==="self_declared_control"||
+    !/^[1-9][0-9]{0,20}$/.test(env.TELEGRAM_CHAT_ID??"")||
+    !/^[0-9]+:[A-Za-z0-9_-]+$/.test(env.TELEGRAM_BOT_TOKEN??"")||
+    !/^[1-9][0-9]{0,20}$/.test(amount??"")) return;
+  const service=path===directPath?"JSON Validation":path===GUARD_PATH?"Hosted Guard":"USDC Transfer Verification";
+  const units=BigInt(amount), decimal=(units%1000000n).toString().padStart(6,"0").replace(/0+$/,"");
+  const price=(units/1000000n).toString()+(decimal?"."+decimal:"");
+  let outcome="failed";
+  try {
+    const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/sendMessage",{
+      method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text:"AEGI BELL — Nouvelle vente enregistrée\n+"+price+" USDC\n"+service+" — Base mainnet\nRèglement x402 confirmé par le facilitateur et enregistré."}),
+      signal:AbortSignal.timeout(3000)
+    });
+    if(response.ok&&(await response.json()).ok===true)outcome="sent";
+  }catch{/* Never log URL, token, chat ID or exception. */}
+  console.log(JSON.stringify({event:"aegi_bell",channel:"telegram",outcome,service}));
+}
+
 export class AegiPaymentJournal extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -492,6 +513,13 @@ export class AegiPaymentJournal extends DurableObject {
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
     await this.ctx.storage.sync();
     audit(request, "settlement_recorded", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
+    // This branch is reached only for a newly recorded settlement; replay returns above.
+    // Best-effort notification, no payment retry, no dependency of the response on Telegram.
+    try {
+      if(typeof this.ctx.waitUntil==="function"){
+        this.ctx.waitUntil(sendSaleBell(this.guardEnv,{network,amount:requirements.amount,path,source:qualifyBuyer(request).source}).catch(()=>{}));
+      }
+    } catch {/* Notification failure must not change paid response. */}
     return reply(200, { ...result, verification_id: id }, { "PAYMENT-RESPONSE": header });
   }
 }
