@@ -9,7 +9,7 @@
   },
   "vars": {
     "DELIVERY_MODE": "test",
-    "DELIVERY_ENABLED": "0",
+    "DELIVERY_ENABLED": "1",
     "STRIPE_LINK_ID": "plink_1UltBbCnCaV0JdY4bCsSL4Yx",
     "STRIPE_PRICE_ID": "price_1UltBQCnCaV0JdY4EkP1r2CE"
   },
@@ -22,5 +22,8 @@
       "binding": "ORDERS",
       "bucket_name": "aegi-stripe-orders"
     }
-  ]
+  ],
+  "build": {
+    "command": "node seed-test-fixture.mjs"
+  }
 }
