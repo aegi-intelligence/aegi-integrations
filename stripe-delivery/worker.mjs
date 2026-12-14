@@ -46,10 +46,11 @@ export function createHandler(callFetch=fetch){
   return await r.json();
   }catch(err){throw diagnostic(stage,err?.status);}
  }
- async function qualify(id,e){
+ async function qualify(id,e,webhook=false){
   if(!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return null;
   const s=await stripe("checkout/sessions/"+id+"?expand%5B%5D=payment_intent.latest_charge",e);
-  if(!s||s.id!==id||s.payment_link!==e.STRIPE_LINK_ID||s.payment_status!=="paid")return null;
+  if(!s||s.id!==id)return null;
+  if(s.payment_link!==e.STRIPE_LINK_ID||s.payment_status!=="paid")return webhook?{ignored:true}:null;
   const items=await stripe("checkout/sessions/"+id+"/line_items?limit=2",e);
   if(!isPaidOrder(s,items,e))return null;
   return {session_hash:await hash(id),offer:"workflow-guard-v1",amount_total:s.amount_total,currency:"usd"};
@@ -67,10 +68,16 @@ export function createHandler(callFetch=fetch){
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
    if(event.livemode!==(e.DELIVERY_MODE==="live"))return json(400,{error:"wrong mode"});
-   if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return json(200,{received:true});
-   const s=event.data?.object;if(s?.payment_link!==e.STRIPE_LINK_ID)return json(200,{received:true});
-   if(s?.payment_status!=="paid")return json(200,{received:true,pending:true});
-   try{const order=await qualify(s.id??"",e);if(!order)return json(409,{error:"order qualification failed"});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
+   const snapshot=["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type);
+   const thin=["v1.checkout.session.completed","v1.checkout.session.async_payment_succeeded"].includes(event.type);
+   if(!snapshot&&!thin)return json(200,{received:true});
+   const s=event.data?.object;
+   if(snapshot&&s?.payment_link!==e.STRIPE_LINK_ID)return json(200,{received:true});
+   if(snapshot&&s?.payment_status!=="paid")return json(200,{received:true,pending:true});
+   // Thin notifications carry only a resource reference. Never fetch a URL supplied by an event.
+   const id=thin?event.related_object?.id:s?.id;
+   if(typeof id!=="string"||!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return json(400,{error:"invalid session reference"});
+   try{const order=await qualify(id,e,thin);if(!order)return json(409,{error:"order qualification failed"});if(order.ignored)return json(200,{received:true});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
   }
   if(u.pathname==="/download"&&req.method==="GET"){
    try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});let artifact;try{artifact=await e.ARTIFACTS.get(artifactKey(e));}catch{throw diagnostic("artifact_read");}if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch(err){return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me",...failure(err,e,"download")});}
