@@ -56,3 +56,9 @@ test("sandbox dependency diagnostics omit secrets and live errors remain generic
  assert.equal((await (await make().fetch(download(),badR2)).json()).diagnostic,"order_record");
  const liveId="cs_live_abcdefghijklmnopqrstuv";const live=await denied.fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic"});assert.equal(live.status,503);assert.equal((await live.json()).diagnostic,undefined);
 });
+
+test("Cloudflare-compatible manual redirects never forward authorization",async()=>{
+ let calls=0;
+ const h=createHandler(async(url,opts)=>{calls++;assert.ok(url.startsWith("https://api.stripe.com/v1/"));assert.equal(opts.redirect,"manual");return new Response(null,{status:302,headers:{Location:"https://example.test/never"}});});
+ const r=await h.fetch(download(),env);assert.equal(r.status,503);assert.equal(calls,1);const b=await r.json();assert.equal(b.diagnostic,"stripe_session");assert.equal(b.upstream_status,502);
+});
