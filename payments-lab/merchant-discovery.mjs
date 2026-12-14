@@ -57,5 +57,5 @@ export function merchantGuide(env){
  "Use the official x402 payment client, read the settlement receipt, and stop on ambiguous settlement instead of signing a second payment.",
  "A PASS verdict is not a guarantee of factual accuracy, regulatory compliance, or full business validity."
  ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.")+"\n\n## Stripe B2B — USD billing, no crypto wallet\n"+stripeOffer.description+"\nStatus: "+stripeOffer.endpoint+"\nContact: "+stripeOffer.onboarding+"\nPrice: USD 0.01 per completed validation; applicable taxes may apply. Discovery is free and does not authorize payment.\n";
- return new Response(guide+workflowGuide,{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ return new Response(guide+workflowGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
