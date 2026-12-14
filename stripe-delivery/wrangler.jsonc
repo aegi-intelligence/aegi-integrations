@@ -1,0 +1,24 @@
+{
+  "name": "aegi-stripe-delivery",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "DELIVERY_MODE": "test",
+    "DELIVERY_ENABLED": "0"
+  },
+  "r2_buckets": [
+    {
+      "binding": "ARTIFACTS",
+      "bucket_name": "aegi-commercial-assets"
+    },
+    {
+      "binding": "ORDERS",
+      "bucket_name": "aegi-stripe-orders"
+    }
+  ]
+}
