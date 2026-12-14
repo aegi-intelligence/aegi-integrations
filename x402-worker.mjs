@@ -383,6 +383,16 @@ export class AegiPaymentJournal extends DurableObject {
 
   async fetch(request) {
     try {
+      const internal=new URL(request.url);
+      if(internal.origin==="https://aegi.internal"&&internal.pathname==="/beacon-telegram-reserve"){
+        if(request.method!=="POST")return new Response(null,{status:405});
+        const key=await request.text();
+        if(!/^9098859555:\d+\.\d+\.\d+$/.test(key)||key.length>64)return new Response(null,{status:400});
+        this.sql.exec("CREATE TABLE IF NOT EXISTS beacon_telegram_reservations (id TEXT PRIMARY KEY)");
+        const inserted=this.sql.exec("INSERT OR IGNORE INTO beacon_telegram_reservations (id) VALUES (?) RETURNING id",key).toArray();
+        await this.ctx.storage.sync();
+        return new Response(null,{status:inserted.length?201:409});
+      }
       return await this.verify(request);
     } catch {
       audit(request, "payment_request_failed", { reason: "upstream_or_storage_unavailable" });
