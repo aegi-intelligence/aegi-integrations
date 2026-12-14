@@ -38,8 +38,10 @@ export function createHandler(callFetch=fetch){
  async function stripe(path,e){
   const stage=path.includes("/line_items")?"stripe_items":"stripe_session";
   try{
-  const r=await callFetch("https://api.stripe.com/v1/"+path,{method:"GET",headers:{Authorization:"Bearer "+e.STRIPE_READ_KEY},redirect:"error",signal:AbortSignal.timeout(10000)});
+  const r=await callFetch("https://api.stripe.com/v1/"+path,{method:"GET",headers:{Authorization:"Bearer "+e.STRIPE_READ_KEY},redirect:"manual",signal:AbortSignal.timeout(10000)});
   if(r.status===404)return null;
+  // Never forward the authorization header to a redirect target.
+  if(r.status>=300&&r.status<400)throw diagnostic(stage,502);
   if(!r.ok)throw diagnostic(stage,r.status);
   return await r.json();
   }catch(err){throw diagnostic(stage,err?.status);}
