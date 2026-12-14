@@ -42,7 +42,7 @@ test("sandbox and live use distinct artifact keys and filenames",async()=>{
  const r=await make().fetch(download(),{...env,ARTIFACTS:a});
  assert.equal(r.status,200);assert.equal(r.headers.get("Content-Disposition"),'attachment; filename="AEGI-TEST-FIXTURE.zip"');
  const liveId="cs_live_abcdefghijklmnopqrstuv";const liveSession={...session,id:liveId,livemode:true};
- const live=await make(liveSession).fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic",ARTIFACTS:a});
+ const live=await make(liveSession).fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:"whsec_liveSynthetic",STRIPE_LINK_ID_LIVE:"plink_test",STRIPE_PRICE_ID_LIVE:"price_test",ARTIFACTS:a});
  assert.equal(live.status,200);assert.equal(live.headers.get("Content-Disposition"),'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"');
  assert.deepEqual(keys,["workflow-guard-test-fixture.zip","workflow-guard-v1.0.zip"]);
 });
@@ -54,11 +54,23 @@ test("sandbox dependency diagnostics omit secrets and live errors remain generic
  assert.equal((await (await itemsDenied.fetch(download(),env)).json()).diagnostic,"stripe_items");
  const badR2={...env,ORDERS:{put:async()=>{throw Error("private detail");}}};
  assert.equal((await (await make().fetch(download(),badR2)).json()).diagnostic,"order_record");
- const liveId="cs_live_abcdefghijklmnopqrstuv";const live=await denied.fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic"});assert.equal(live.status,503);assert.equal((await live.json()).diagnostic,undefined);
+ const liveId="cs_live_abcdefghijklmnopqrstuv";const live=await denied.fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:"whsec_liveSynthetic",STRIPE_LINK_ID_LIVE:"plink_test",STRIPE_PRICE_ID_LIVE:"price_test"});assert.equal(live.status,503);assert.equal((await live.json()).diagnostic,undefined);
 });
 
 test("Cloudflare-compatible manual redirects never forward authorization",async()=>{
  let calls=0;
  const h=createHandler(async(url,opts)=>{calls++;assert.ok(url.startsWith("https://api.stripe.com/v1/"));assert.equal(opts.redirect,"manual");return new Response(null,{status:302,headers:{Location:"https://example.test/never"}});});
  const r=await h.fetch(download(),env);assert.equal(r.status,503);assert.equal(calls,1);const b=await r.json();assert.equal(b.diagnostic,"stripe_session");assert.equal(b.upstream_status,502);
+});
+
+test("live configuration uses dedicated credentials, never falls back to test bindings",async()=>{
+ const liveBindings={...env,STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:"whsec_liveSynthetic",STRIPE_LINK_ID_LIVE:"plink_live",STRIPE_PRICE_ID_LIVE:"price_live"};
+ const h=createHandler(async()=>{throw Error("unexpected network call");});
+ const health=()=>new Request("https://example.test/health");
+ const b=await (await h.fetch(health(),liveBindings)).json();assert.equal(b.mode,"test");assert.equal(b.enabled,true);assert.equal(b.live_configured,true);
+ assert.equal((await (await h.fetch(health(),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic"})).json()).enabled,false);
+ assert.equal((await h.fetch(download(),{...liveBindings,DELIVERY_MODE:"live"})).status,403);
+ const liveId="cs_live_abcdefghijklmnopqrstuv";const s={...session,id:liveId,livemode:true,payment_link:"plink_live"};const i={...items,data:[{...items.data[0],price:{id:"price_live"}}]};
+ const paid=createHandler(async(url,opts)=>{assert.equal(opts.headers.Authorization,"Bearer rk_live_synthetic");return Response.json(url.includes("/line_items")?i:s);});
+ const res=await paid.fetch(new Request("https://example.test/download?session_id="+liveId),{...liveBindings,DELIVERY_MODE:"live"});assert.equal(res.status,200);assert.equal(res.headers.get("Content-Disposition"),'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"');
 });
