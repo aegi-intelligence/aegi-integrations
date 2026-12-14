@@ -58,9 +58,11 @@ export function createHandler(callFetch=fetch){
   // Identical immutable business fields on repeated webhook/redirect; no PII.
   try{await e.ORDERS.put("paid/"+order.session_hash+".json",JSON.stringify(order),{httpMetadata:{contentType:"application/json"}});}catch{throw diagnostic("order_record");}
  }
- return {async fetch(req,e){
+ return {async fetch(req,bindings){
+  const live={...bindings,DELIVERY_MODE:"live",STRIPE_READ_KEY:bindings.STRIPE_READ_KEY_LIVE,STRIPE_WEBHOOK_SECRET:bindings.STRIPE_WEBHOOK_SECRET_LIVE,STRIPE_LINK_ID:bindings.STRIPE_LINK_ID_LIVE,STRIPE_PRICE_ID:bindings.STRIPE_PRICE_ID_LIVE};
+  const e=bindings.DELIVERY_MODE==="live"?live:bindings;
   const u=new URL(req.url);
-  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false});
+  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live))});
   if(!validConfig(e))return json(503,{error:"delivery unavailable"});
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
