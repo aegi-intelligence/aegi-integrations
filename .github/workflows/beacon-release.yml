@@ -1,0 +1,62 @@
+name: BEACON release qualification
+on:
+  pull_request:
+    paths:
+      - worker.mjs
+      - payments-lab/beacon.mjs
+      - .github/workflows/beacon-release.yml
+  push:
+    branches: [main]
+    paths:
+      - worker.mjs
+      - payments-lab/beacon.mjs
+      - .github/workflows/beacon-release.yml
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  public-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only discovery and unsigned purchase terms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const production=process.env.GITHUB_EVENT_NAME==='push';
+          const origin='https://aegi-integrations.malglaivecyril.workers.dev';
+          async function endpoint(){
+            if(production)return origin;
+            assert.match(process.env.PR,/^[0-9]+$/);
+            const res=await fetch('https://api.github.com/repos/aegi-intelligence/aegi-integrations/issues/'+process.env.PR+'/comments?per_page=100',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000)});
+            assert.equal(res.status,200);
+            for(const c of await res.json()){
+              if(c.user?.login!=='cloudflare-workers-and-pages[bot]')continue;
+              const encoded=c.body.match(/\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)/)?.[1];if(!encoded)continue;
+              const data=JSON.parse(Buffer.from(encoded,'base64'));
+              if(data.worker_name!=='aegi-integrations')continue;
+              for(const row of data.rows??[]){
+                if(row.commit_hash!==process.env.HEAD||row.status!=='Deployed')continue;
+                for(const u of row.deployment_urls??[])if(/^https:\/\/[a-z0-9-]+-aegi-integrations\.malglaivecyril\.workers\.dev\/?$/.test(u))return u.replace(/\/$/,'');
+              }
+            }
+            throw Error('Exact-head Cloudflare preview not yet available');
+          }
+          async function probe(){
+            const base=await endpoint();
+            const call=(path,options={})=>fetch(base+path,{...options,redirect:'error',headers:{'User-Agent':'AEGI-controlled-beacon-release/1.0',...options.headers},signal:AbortSignal.timeout(10000)});
+            const r=await call('/.well-known/aegi-beacon.json');assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'*');const b=await r.json();assert.equal(b.id,'urn:aegi:beacon:commercial:1');assert.equal(b.payment_authorized,false);assert.equal(b.relay.automatic_forwarding,false);assert.equal(b.offers.length,production?2:0);
+            for(const path of ['/','/llms.txt','/.well-known/agent-card.json']){const res=await call(path);assert.equal(res.status,200);assert.match(await res.text(),/aegi-beacon.json/);}
+            const m=await call('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_aegi_beacon',arguments:{}}})});assert.equal(m.status,200);assert.deepEqual((await m.json()).result.structuredContent,b);
+            if(production){for(const o of b.offers){assert.equal(o.price.amount,'0.01');assert.equal(o.merchant_account_required,false);const u=new URL(o.url);assert.equal(u.origin,origin);const c=await call(u.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o.input_example)});assert.equal(c.status,402);assert.equal(c.headers.get('payment-response'),null);const terms=JSON.parse(Buffer.from(c.headers.get('payment-required'),'base64'));assert.ok(terms.accepts.some(a=>a.amount==='10000'&&a.network==='eip155:8453'));}}
+            console.log('BEACON QUALIFIED',production?'production':'exact preview',base,'no payment signed or executed');
+          }
+          for(let i=0;;i++){try{await probe();break;}catch(e){if(i>=9)throw e;console.log('Awaiting qualification:',e.message);await new Promise(r=>setTimeout(r,15000));}}
+          JS
