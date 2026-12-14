@@ -46,3 +46,13 @@ test("sandbox and live use distinct artifact keys and filenames",async()=>{
  assert.equal(live.status,200);assert.equal(live.headers.get("Content-Disposition"),'attachment; filename="AEGI-Workflow-Guard-v1.0.zip"');
  assert.deepEqual(keys,["workflow-guard-test-fixture.zip","workflow-guard-v1.0.zip"]);
 });
+
+test("sandbox dependency diagnostics omit secrets and live errors remain generic",async()=>{
+ const denied=createHandler(async()=>Response.json({error:{message:"secret upstream details"}},{status:403}));
+ const r=await denied.fetch(download(),env);assert.equal(r.status,503);const b=await r.json();assert.equal(b.diagnostic,"stripe_session");assert.equal(b.upstream_status,403);assert.ok(!JSON.stringify(b).includes("secret upstream"));
+ const itemsDenied=createHandler(async u=>u.includes("/line_items")?new Response("",{status:403}):Response.json(session));
+ assert.equal((await (await itemsDenied.fetch(download(),env)).json()).diagnostic,"stripe_items");
+ const badR2={...env,ORDERS:{put:async()=>{throw Error("private detail");}}};
+ assert.equal((await (await make().fetch(download(),badR2)).json()).diagnostic,"order_record");
+ const liveId="cs_live_abcdefghijklmnopqrstuv";const live=await denied.fetch(new Request("https://example.test/download?session_id="+liveId),{...env,DELIVERY_MODE:"live",STRIPE_READ_KEY:"rk_live_synthetic"});assert.equal(live.status,503);assert.equal((await live.json()).diagnostic,undefined);
+});
