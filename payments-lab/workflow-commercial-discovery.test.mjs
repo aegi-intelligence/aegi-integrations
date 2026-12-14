@@ -64,3 +64,22 @@ test("discovery cannot advertise direct mainnet checkout as a nested alternative
  assert.equal(r.status,200);const cs=(await r.json()).candidates;
  assert.ok(cs.length);assert.ok(cs.every(c=>!c.direct_x402));
 });
+
+test("HTTP and MCP legacy entrypoints prefer configured no-account checkout consistently",async()=>{
+ const configured={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_ENABLE_MCP_X402:"1",AEGI_PROD_RECIPIENT:"0x"+"1".repeat(40)};
+ for(const cfg of [{},configured]){
+  const enabled=cfg===configured;
+  const h=await worker.fetch(new Request(origin+"/execute"),cfg);const p=await h.json();
+  const m=await worker.fetch(new Request(origin+"/mcp",{method:"POST",body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"get_paid_execution",arguments:{}}})}),cfg);
+  const result=(await m.json()).result;assert.deepEqual(result.structuredContent,p);assert.deepEqual(JSON.parse(result.content[0].text),p);
+  assert.equal(p.recommended_option,enabled?"direct_x402":"apify");assert.equal(Boolean(p.direct_x402),enabled);assert.equal(p.payment_authorized,false);assert.equal(p.execution_authorized,false);
+ }
+});
+test("public discovery accepts cross-origin access without credentials",async()=>{
+ for(const path of ["/catalog","/openapi.json","/robots.txt","/.well-known/agent-card.json","/discover"]){
+  const r=await worker.fetch(new Request(origin+path,{method:"OPTIONS",headers:{Origin:"https://external.example","Access-Control-Request-Method":"GET"}}),{});assert.equal(r.status,204,path);assert.equal(r.headers.get("Access-Control-Allow-Origin"),"*",path);assert.equal(r.headers.get("Access-Control-Allow-Credentials"),null,path);
+ }
+ const r=await get("/catalog");assert.equal(r.headers.get("Access-Control-Allow-Origin"),"*");
+ const robots=await get("/robots.txt");assert.match(await robots.text(),/Disallow: \/private/);
+ const blocked=await worker.fetch(new Request(origin+"/mcp",{method:"POST",headers:{Origin:"https://external.example"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})}),{});assert.equal(blocked.status,403);
+});

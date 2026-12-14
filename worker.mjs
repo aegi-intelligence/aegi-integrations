@@ -19,6 +19,14 @@ const cryptoService={
 };
 const directService={id:"aegi-intelligence/direct-json-integrity",title:"AEGI JSON integrity gate",description:directValidation.description,protocol:"x402",endpoint:directValidation.url,keywords:"json schema data integrity validation verification missing required fields duplicate ids order invoice crm workflow agent records",direct_x402:directValidation};
 const merchantAvailable=env=>env?.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT);
+const purchaseInstructions=env=>{
+ const available=merchantAvailable(env);
+ return {...paidExecution,legacy_provider_fields_refer_to:"apify",recommended_option:available?"direct_x402":"apify",direct_x402:available?directValidation:null,payment_authorized:false,execution_authorized:false,choose_one:true,
+ next_step:available?"Use direct_x402 with an x402-capable client; no AEGI or Apify account required. Obtain unsigned terms and authorize the exact payment before signing. Use Apify only as an alternative before payment starts.":"Direct Mainnet x402 is unavailable; Apify is the authenticated alternative."};
+};
+const publicDiscoveryPaths=new Set(["/","/health","/catalog","/discover","/match","/execute","/openapi.json","/llms.txt","/robots.txt","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/.well-known/agent-card.json","/.well-known/agent.json"]);
+const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Accept","Access-Control-Max-Age":"600"};
+function publicDiscoveryCors(response){const headers=new Headers(response.headers);for(const [k,v] of Object.entries(publicCorsHeaders))headers.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 const describeServices=(env)=>[
  ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[]),stripeOffer,workflowOffer
 ];
@@ -91,7 +99,7 @@ async function mcp(req,env){
  const name=q.params?.name;
  if(nativePaid&&paidToolNames.includes(name))return result(await paidToolCall({req,env,name,args:q.params?.arguments,meta,verifyTransfer,validateJson}));
  if(name==="get_transfer_verification")return result({content:[{type:"text",text:JSON.stringify(transferVerification)}]});
- if(name==="get_direct_validation")return result({content:[{type:"text",text:JSON.stringify(directValidation)}]});
+ if(name==="get_direct_validation"){const data={...directValidation,mainnet_available:merchantAvailable(env),payment_authorized:false,execution_authorized:false};return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(name==="prepare_json_validation"){
   const args=q.params?.arguments??{};
   let {records,requiredFields}=args;
@@ -141,7 +149,7 @@ async function mcp(req,env){
   };
   return result({content:[{type:"text",text:JSON.stringify(plan)}],structuredContent:plan});
  }
- if(name==="get_paid_execution")return result({content:[{type:"text",text:JSON.stringify({...paidExecution,direct_x402:directValidation})}]});
+ if(name==="get_paid_execution"){const data=purchaseInstructions(env);return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(name==="list_services")return result({content:[{type:"text",text:JSON.stringify({services:describeServices(env)})}]});
  if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json","User-Agent":req.headers.get("User-Agent")||""}}));return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
  return err(-32602,"Unknown tool");
@@ -180,8 +188,9 @@ async function handle(req,env={}){
  const file=path==="/market-data"?"market-latest.json":"multimarket-latest.json";
  try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/"+file,{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.timestamp)return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
  }
- if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply({...paidExecution,direct_x402:directValidation});}
+ if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply(purchaseInstructions(env));}
  if(path==="/mcp")return mcp(req,env);
+ if(req.method==="GET"&&path==="/robots.txt")return new Response("User-agent: *\nAllow: /\nDisallow: /private\nDisallow: /register\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=3600"}});
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",stripe_b2b:stripeOffer,workflow_guard:workflowOffer,...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
  if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
@@ -217,7 +226,8 @@ async function handle(req,env={}){
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
- if(path==="/.well-known/agent-card.json"||path==="/.well-known/agent.json")return agentCard(req,env,path.endsWith("/agent.json"));
+ if(publicDiscoveryPaths.has(path)&&req.method==="OPTIONS")return new Response(null,{status:204,headers:publicCorsHeaders});
+ if(path==="/.well-known/agent-card.json"||path==="/.well-known/agent.json")return publicDiscoveryCors(await agentCard(req,env,path.endsWith("/agent.json")));
  if(path==="/a2a"||path==="/a2a/v0.3")return a2a(req,env,{verifyTransfer,validateJson},path==="/a2a/v0.3");
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path===GUARD_PATH){if(!guardEnabled(env))return reply({error:"unknown route"},404);return verifyTransfer(req,env);}
@@ -227,5 +237,5 @@ export default {async fetch(req,env){
  const routes=["/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
  method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
- return response;
+ return publicDiscoveryPaths.has(path)?publicDiscoveryCors(response):response;
 }};
