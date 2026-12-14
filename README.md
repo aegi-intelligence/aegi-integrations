@@ -36,7 +36,7 @@ A PASS is limited to the documented checks. Never execute downstream actions wit
 | [AEGI Workflow Guard — local toolkit](https://aegis53.gumroad.com/l/workflow-guard) | Developers and teams that want local JSON validation and importable n8n workflows without external validation API dependencies | $49 one-time purchase (applicable taxes may apply) |
 | [AEGI Data Integrity Checker — hosted API](https://apify.com/aegi-intelligence/aegi-data-integrity-checker) | Agents and workflows that need hosted, API-based or MCP-enabled validation | $0.001 per verification plus applicable Actor start fees |
 
-**[Get AEGI Workflow Guard on Gumroad](https://aegis53.gumroad.com/l/workflow-guard)**
+**[Buy AEGI Workflow Guard on Stripe — $49](https://buy.stripe.com/8x200i9pj10M2FHaa8ao800)** or **[buy on Gumroad — $49](https://aegis53.gumroad.com/l/workflow-guard)**. Choose one checkout only; taxes or local-currency conversion may apply. Explicit purchase approval is required. Delivery support: aegi.intelligence@proton.me.
 
 [Machine-readable commercial offers (JSON)](./broadcast/commercial-offers.json) — product links, pricing, capabilities and purchase constraints for automated discovery. This directory cannot execute payments.
 
