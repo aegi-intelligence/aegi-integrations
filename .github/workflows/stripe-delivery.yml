@@ -1,0 +1,19 @@
+name: Stripe Workflow Guard delivery qualification
+on:
+  pull_request:
+    paths:
+      - stripe-delivery/**
+      - .github/workflows/stripe-delivery.yml
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test stripe-delivery/worker.test.mjs
