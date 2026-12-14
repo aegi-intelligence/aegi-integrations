@@ -11,7 +11,9 @@
     "DELIVERY_MODE": "test",
     "DELIVERY_ENABLED": "1",
     "STRIPE_LINK_ID": "plink_1UltBbCnCaV0JdY4bCsSL4Yx",
-    "STRIPE_PRICE_ID": "price_1UltBQCnCaV0JdY4EkP1r2CE"
+    "STRIPE_PRICE_ID": "price_1UltBQCnCaV0JdY4EkP1r2CE",
+    "STRIPE_LINK_ID_LIVE": "plink_1UltEwCedOwulQviP4U4yRn9",
+    "STRIPE_PRICE_ID_LIVE": "price_1UltESCedOwulQviCHRe5kb3"
   },
   "r2_buckets": [
     {
