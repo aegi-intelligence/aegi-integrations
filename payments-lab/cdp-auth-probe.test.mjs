@@ -12,7 +12,7 @@ test("JWT has documented request binding and verifies against independent public
  const [h,p,s]=jwt.split(".");
  const decode=x=>JSON.parse(Buffer.from(x,"base64url").toString());
  assert.equal(decode(h).alg,"EdDSA");assert.equal(decode(h).kid,"synthetic-id");assert.match(decode(h).nonce,/^[0-9a-f]{32}$/);
- assert.deepEqual(decode(p),{sub:"synthetic-id",iss:"cdp",aud:["cdp_service"],nbf:1234567,exp:1234687,uri:"GET api.cdp.coinbase.com/platform/v2/x402/supported"});
+ assert.deepEqual(decode(p),{sub:"synthetic-id",iss:"cdp",iat:1234567,nbf:1234567,exp:1234687,uris:["GET api.cdp.coinbase.com/platform/v2/x402/supported"]});
  assert.ok(verify(null,Buffer.from(h+"."+p),publicKey,Buffer.from(s,"base64url")));
 });
 test("probe only performs fixed GET and returns sanitized capability result",async()=>{
