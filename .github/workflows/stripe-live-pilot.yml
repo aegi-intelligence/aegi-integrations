@@ -46,5 +46,10 @@ jobs:
             assert.equal(response.status,503);
           }
           assert.equal((await fetch(base+'/webhook',{method:'POST',body:'{}'})).status,404);
+          assert.equal((await fetch(base+'/operator/qualify',{method:'POST'})).status,401);
+          assert.equal((await fetch(base+'/operator/qualify',{method:'POST',headers:{Authorization:'Bearer synthetic-local-token-12345678901234567890'}})).status,401);
+          assert.equal((await fetch(base+'/operator/qualify')).status,404);
+          assert.equal(health.configuration_checks.admin_digest_valid,false);
+          assert.equal(health.configuration_checks.stripe_key_format_valid,false);
           console.log('Production Worker defaults fail closed; no Stripe calls');
           JS
