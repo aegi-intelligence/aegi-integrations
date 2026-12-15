@@ -7,6 +7,7 @@
   "observability": {
     "enabled": false
   },
+  "keep_vars": true,
   "vars": {
     "DELIVERY_MODE": "live",
     "DELIVERY_ENABLED": "1",
