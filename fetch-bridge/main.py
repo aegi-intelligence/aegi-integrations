@@ -12,22 +12,28 @@ def main():
     agentverse_init(uri, mailbox=True)
 
     import uvicorn
+    app = build_app()
+    uvicorn.run(app, host="127.0.0.1", port=9999, access_log=False)
+
+
+def build_app():
+    # Import after SDK initialization for production; offline test constructs app without it.
     from a2a.server.agent_execution import AgentExecutor, RequestContext
     from a2a.server.events import EventQueue
     from a2a.server.request_handlers import DefaultRequestHandler
     from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes
     from a2a.server.tasks import InMemoryTaskStore
     from a2a.types import AgentCard, AgentCapabilities, AgentInterface, AgentProvider, AgentSkill
-    from a2a.utils import new_agent_text_message
+    from a2a.helpers import new_text_message
     from starlette.applications import Starlette
 
     class DiscoveryExecutor(AgentExecutor):
         async def execute(self, context: RequestContext, event_queue: EventQueue):
             answer = reply(context.get_user_input())
-            await event_queue.enqueue_event(new_agent_text_message(answer, context_id=context.context_id))
+            await event_queue.enqueue_event(new_text_message(answer, context_id=context.context_id))
 
         async def cancel(self, context: RequestContext, event_queue: EventQueue):
-            await event_queue.enqueue_event(new_agent_text_message("No background task or payment is running.", context_id=context.context_id))
+            await event_queue.enqueue_event(new_text_message("No background task or payment is running.", context_id=context.context_id))
 
     card = AgentCard(
         name="AEGI Intelligence",
@@ -47,8 +53,7 @@ def main():
     handler = DefaultRequestHandler(agent_card=card, agent_executor=DiscoveryExecutor(), task_store=InMemoryTaskStore())
     routes = create_agent_card_routes(card)
     routes.extend(create_jsonrpc_routes(handler, rpc_url="/"))
-    app = Starlette(routes=routes)
-    uvicorn.run(app, host="127.0.0.1", port=9999, access_log=False)
+    return Starlette(routes=routes)
 
 if __name__ == "__main__":
     main()
