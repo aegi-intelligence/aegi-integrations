@@ -241,7 +241,7 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
 
 // Read-only evidence RPC: bounded failover by complete snapshot, never by
 // combining receipts/finality from different providers. No payment retry.
-const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com"];
+const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com","https://optimism.drpc.org/"];
 async function optimismRead(url,method,params,signal){
   let r;
   try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"manual",signal}); }
