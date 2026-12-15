@@ -63,7 +63,7 @@ function guardChallenge(payment,request) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
-const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only; use the documented example to prepare a valid purchase before signing. Nonempty POST must contain a valid batch. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
 const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
   records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
   requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
@@ -146,9 +146,7 @@ function directChallenge(payment,discoveryOnly=false,resourceUrl=directUrl) {
       schema:{$schema:"https://json-schema.org/draft/2020-12/schema",type:"object",properties:{
         input:{type:"object",properties:{type:{const:"http",type:"string"},method:{type:"string",enum:["POST"]},bodyType:{const:"json",type:"string"},body:directSchema},
           required:["type","method","bodyType","body"],additionalProperties:false},
-        output:{type:"object",properties:{type:{const:"json",type:"string"},example:{type:"object",properties:{
-          status:{type:"string",enum:["PASS","FAIL"]},validator:{type:"string"},records_checked:{type:"integer"},issue_count:{type:"integer"},
-          issues:{type:"array",items:{type:"object"}},verification_id:{type:"string",pattern:"^[0-9a-f]{64}$"}},required:["status","validator","records_checked","issue_count","issues","verification_id"]}},required:["type","example"]}
+        output:{type:"object",properties:{type:{type:"string"},example:{type:"object"}},required:["type"]}
       },required:["input"]}
     }}};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
@@ -210,16 +208,7 @@ function paymentChallenge(payment,resourceUrl=transferVerification.url) {
             type: { const: "http", type: "string" }, method: { type: "string", enum: ["POST"] },
             bodyType: { const: "json", type: "string" }, body: bodySchema
           }, required: ["type", "method", "bodyType", "body"], additionalProperties: false },
-          output: { type: "object", properties: {
-            type: { type: "string", const: "json" },
-            example: { type: "object", properties: {
-              status: { type: "string", enum: ["confirmed", "mismatch"] },
-              matching_event: { type: "string" },
-              transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
-              block: { type: "integer" }, finalized_height: { type: "integer" },
-              verification_id: { type: "string", pattern: "^[0-9a-f]{64}$" }
-            }, required: ["status", "transaction", "block", "finalized_height", "verification_id"] }
-          }, required: ["type", "example"] }
+          output: { type: "object", properties: { type: { type: "string" }, example: { type: "object" } }, required: ["type"] }
         }, required: ["input"] }
     } }
   };
@@ -250,16 +239,58 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
   return result;
 }
 
-async function verdict([transaction, recipient, amount]) {
+// Read-only evidence RPC: bounded failover by complete snapshot, never by
+// combining receipts/finality from different providers. No payment retry.
+const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com","https://optimism.drpc.org/"];
+async function optimismRead(url,method,params,signal){
+  let r;
+  try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"manual",signal}); }
+  catch (e) { const failure=new Error("optimism_rpc_transport"); failure.transport_detail=signal.aborted||["TimeoutError","AbortError"].includes(e?.name)?"timeout_or_abort":/redirect/i.test(e?.message??"")?"redirect":/subrequest|limit/i.test(e?.message??"")?"runtime_limit":/illegal invocation/i.test(e?.message??"")?"runtime_binding":"network_or_runtime"; throw failure; }
+  // Workers compatibility date predates fetch_redirect_error. Manual mode
+  // plus explicit rejection prevents following any redirect on every runtime.
+  if(r.status>=300&&r.status<400){const failure=new Error("optimism_rpc_transport");failure.transport_detail="redirect";throw failure;}
+  if(!r.ok)throw new Error(r.status===429?"optimism_rpc_rate_limited":"optimism_rpc_http");
+  let d;try{d=await r.json()}catch{throw new Error("optimism_rpc_invalid_response")}
+  if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
+  return d.result;
+}
+// Qualification only. Fixed read-only RPC methods, no payment or stored data.
+export async function optimismDiagnostic(transaction){
+  const checks=await Promise.all(optimismSources.map(async url=>{
+    const methods=[];
+    async function run(method,params){
+      const start=Date.now();
+      try{
+        const result=await optimismRead(url,method,params,AbortSignal.timeout(6000));
+        methods.push({method,status:result==null?"null":"ok",elapsed_ms:Date.now()-start});
+        return result;
+      }catch(e){methods.push({method,status:evidenceReason(e),...(e?.transport_detail?{transport_detail:e.transport_detail}:{}),elapsed_ms:Date.now()-start});return null;}
+    }
+    const chain=await run("eth_chainId",[]);
+    const finalized=await run("eth_getBlockByNumber",["finalized",false]);
+    const receipt=transaction?await run("eth_getTransactionReceipt",[transaction]):null;
+    const block=receipt&&/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")?await run("eth_getBlockByNumber",[receipt.blockNumber,false]):null;
+    return {provider:new URL(url).hostname,chain_ok:chain==="0xa",finalized_block_present:!!finalized?.number,receipt_present:!!receipt,canonical_block_match:!!block?.hash&&block.hash===receipt?.blockHash,methods};
+  }));
+  return {checks,payment_executed:false};
+}
+const optimismReasons=new Set(["optimism_rpc_transport","optimism_rpc_rate_limited","optimism_rpc_http","optimism_rpc_invalid_response","optimism_rpc_invalid_evidence","optimism_chain_mismatch"]);
+function evidenceReason(error){return optimismReasons.has(error?.message)?error.message:"optimism_rpc_invalid_evidence";}
+async function verdictAt([transaction, recipient, amount], url, signal) {
   const [chain, receipt, finalized] = await Promise.all([
-    rpc("eth_chainId", []),
-    rpc("eth_getTransactionReceipt", [transaction]),
-    rpc("eth_getBlockByNumber", ["finalized", false]),
+    optimismRead(url, "eth_chainId", [], signal),
+    optimismRead(url, "eth_getTransactionReceipt", [transaction], signal),
+    optimismRead(url, "eth_getBlockByNumber", ["finalized", false], signal),
   ]);
-  if (chain !== "0xa" || receipt?.transactionHash?.toLowerCase() !== transaction
-    || !finalized || BigInt(receipt.blockNumber) > BigInt(finalized.number)) return null;
-  const block = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
-  if (block?.hash !== receipt.blockHash) return null;
+  if (chain !== "0xa") throw new Error("optimism_chain_mismatch");
+  if (!receipt || !finalized) return null;
+  if (typeof receipt.transactionHash!=="string"||!hash.test(receipt.transactionHash)||
+      !/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")||!/^0x[0-9a-f]+$/i.test(finalized.number??"")||
+      !hash.test(receipt.blockHash??"")||!["0x0","0x1"].includes(receipt.status)||
+      !Array.isArray(receipt.logs)) throw new Error("optimism_rpc_invalid_evidence");
+  if (receipt.transactionHash.toLowerCase() !== transaction || BigInt(receipt.blockNumber)>BigInt(finalized.number)) return null;
+  const block = await optimismRead(url, "eth_getBlockByNumber", [receipt.blockNumber, false], signal);
+  if (typeof block?.hash!=="string" || block.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return null;
   const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
   if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
   const matches = receipt.logs.filter((log) => !log.removed
@@ -270,6 +301,17 @@ async function verdict([transaction, recipient, amount]) {
   return matches.length === 1
     ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
     : { status: "mismatch", matching_events: 0, ...evidence };
+}
+
+async function verdict(input){
+  let last;
+  for(const url of optimismSources){
+    try{
+      // One shared deadline per provider, including the canonical block lookup.
+      return await verdictAt(input,url,AbortSignal.timeout(6000));
+    }catch(error){last=evidenceReason(error);}
+  }
+  throw new Error(last??"optimism_rpc_transport");
 }
 
 // Qualification is evidence-based and per request, not a persistent agent identity.
@@ -447,6 +489,13 @@ export class AegiPaymentJournal extends DurableObject {
   }
 
   async fetch(request) {
+    // This route is reachable only through the authenticated preview diagnostic.
+    if(new URL(request.url).pathname==="/__internal/optimism-probe"){
+      if(request.method!=="GET"||this.payment.network!=="eip155:84532"||this.guardEnv.AEGI_ENABLE_CDP_TESTNET!=="1")return reply(404,{error:"unknown route"});
+      const tx=new URL(request.url).searchParams.get("tx");
+      if(tx!==null&&!hash.test(tx))return reply(400,{error:"invalid transaction"});
+      return reply(200,await optimismDiagnostic(tx));
+    }
     try {
       return await this.verify(request);
     } catch {
@@ -563,7 +612,7 @@ export class AegiPaymentJournal extends DurableObject {
     audit(request, "facilitator_verify_started",{facilitator_provider:provider});
     let verified;
     try { verified = transport?await transport.verify(proof):await post(facilitator + "/verify", payment); }
-    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
+    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable", facilitator_provider:provider }); return reply(503,{status:"indeterminate",reason:"facilitator_verify_unavailable",settlement_started:false}); }
     if (verified.isValid !== true) {
       audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
       return challenge();
@@ -571,13 +620,14 @@ export class AegiPaymentJournal extends DurableObject {
     audit(request, "payment_verified", { network });
     let result;
     try { result = guard ? guardResult : direct ? directResult : await verdict(input); }
-    catch (error) { audit(request, "transfer_evidence_unavailable", { reason: "rpc_error" }); throw error; }
-    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" }); }
+    catch (error) { const reason=evidenceReason(error); audit(request, "transfer_evidence_unavailable", { reason }); return reply(503,{status:"indeterminate",reason,settlement_started:false}); }
+    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable", settlement_started:false }); }
     audit(request, "verification_result_ready", { verdict: result.status });
 
     const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
-    const firstBlock = await rpc("eth_blockNumber", [], paymentRpc);
-    if (!/^0x[0-9a-f]+$/i.test(firstBlock ?? "")) throw new Error("Missing Base Sepolia block");
+    let firstBlock;
+    try{firstBlock=await rpc("eth_blockNumber",[],paymentRpc);if(!/^0x[0-9a-f]+$/i.test(firstBlock??""))throw Error("missing block");}
+    catch{audit(request,"payment_request_failed",{reason:"payment_chain_block_unavailable"});return reply(503,{status:"indeterminate",reason:"payment_chain_block_unavailable",settlement_started:false});}
     if(guard){
       const checkedAtMs=Date.now();
       const fresh=await evaluateHostedGuard(body,this.guardEnv,checkedAtMs);
