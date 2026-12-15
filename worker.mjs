@@ -6,7 +6,7 @@ import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
 import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
-import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson } from "./x402-worker.mjs";
+import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson, optimismDiagnostic } from "./x402-worker.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
 import { privateDashboard } from "./radar/private-dashboard.mjs";
@@ -235,7 +235,7 @@ export default {async fetch(req,env){
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path===GUARD_PATH){if(!guardEnabled(env))return reply({error:"unknown route"},404);return verifyTransfer(req,env);}
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
- if(path==="/private"||path==="/private/cdp-check")return privateDashboard(req,env);
+ if(path==="/private"||path==="/private/cdp-check"||path==="/private/optimism-check")return privateDashboard(req,env,optimismDiagnostic);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=[BEACON_PATH,"/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
