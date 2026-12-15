@@ -17,7 +17,23 @@ if(mode==="init"){
  console.log("Fund with testnet USDC only at https://faucet.circle.com/ or https://portal.cdp.coinbase.com/products/faucet");
  process.exit(0);
 }
-assert.equal(mode,"run","Use init, then run <exact-preview-origin> [json|transfer]");
+if(mode==="reconcile"){
+ const kind=process.argv[3]??"transfer";assert.ok(["json","transfer"].includes(kind));
+ const file=resolve(homedir(),".aegi-cdp-testnet-recovery-"+kind+".json");
+ const r=JSON.parse(readFileSync(file,"utf8"));
+ const p=JSON.parse(Buffer.from(r.headers["PAYMENT-SIGNATURE"],"base64"));
+ const a=p.payload.authorization;
+ assert.equal(p.accepted.network,"eip155:84532");
+ assert.equal(p.accepted.asset.toLowerCase(),"0x036cbd53842c5426634e7929541ec2318f3dcf7e");
+ const c=createPublicClient({chain:baseSepolia,transport:http("https://base-sepolia-rpc.publicnode.com")});
+ assert.equal(await c.getChainId(),84532);
+ const b=await c.getBlock({blockTag:"finalized"});
+ const expired=b.timestamp>BigInt(a.validBefore);
+ const used=await c.readContract({address:p.accepted.asset,abi:parseAbi(["function authorizationState(address,bytes32) view returns (bool)"]),functionName:"authorizationState",args:[a.from,a.nonce],blockNumber:b.number});
+ console.log(JSON.stringify({expired,used,network:"eip155:84532",real_payment:false}));
+ process.exit(expired&&!used?0:1);
+}
+assert.equal(mode,"run","Use init, reconcile [json|transfer], then run <exact-preview-origin> [json|transfer]");
 const origin=new URL(process.argv[3]??"");
 assert.match(origin.origin,/^https:\/\/[a-f0-9]{8}-aegi-integrations\.malglaivecyril\.workers\.dev$/);
 assert.equal(origin.pathname,"/");assert.equal(origin.search,"");assert.equal(origin.hash,"");assert.equal(origin.username,"");assert.equal(origin.password,"");
@@ -63,7 +79,11 @@ const recoveryFile=resolve(homedir(),".aegi-cdp-testnet-recovery-"+kind+".json")
 writeFileSync(recoveryFile,JSON.stringify({url:origin.origin+path,input,headers}),{mode:0o600,flag:"wx"});
 console.log("Sending one signed testnet request; if uncertain, reconcile the saved request. Never make a new payment.");
 const paid=await call(headers);
-if(paid.status!==200){console.log("Test returned",paid.status,"— inspect journal; do not generate another authorization.");process.exit(1)}
+if(paid.status!==200){
+ let diagnostic;try{const d=await paid.json();const allowed=["facilitator_verify_unavailable","optimism_rpc_transport","optimism_rpc_rate_limited","optimism_rpc_http","optimism_rpc_invalid_response","optimism_rpc_invalid_evidence","optimism_chain_mismatch","transfer evidence unavailable","payment_chain_block_unavailable"];if(allowed.includes(d.reason))diagnostic=d.reason;}catch{}
+ console.log(JSON.stringify({status:"test_not_completed",http_status:paid.status,diagnostic:diagnostic??"unclassified",retry_with_new_payment:false}));
+ process.exit(1);
+}
 const raw=paid.headers.get("PAYMENT-RESPONSE");assert.ok(raw);
 const receipt=JSON.parse(Buffer.from(raw,"base64").toString("utf8"));
 assert.equal(receipt.success,true);assert.equal(receipt.network,network);assert.match(receipt.transaction,/^0x[0-9a-f]{64}$/i);
