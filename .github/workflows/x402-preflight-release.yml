@@ -53,9 +53,16 @@ jobs:
             const post=(path,body)=>call(path,{method:'POST',headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body})});
             const doc=await call('/openapi.json');assert.equal(doc.status,200);
             const api=await doc.json();
-            const example=api.paths['/validate-json'].post.requestBody.content['application/json'].example;
+            // Merchant OpenAPI intentionally omits paid routes on testnet previews.
+            // Read the actual advertised Bazaar example from the discovery challenge.
+            const discovery=await call('/validate-json');
+            assert.equal(discovery.status,402);
+            const discoveryTerms=JSON.parse(atob(discovery.headers.get('payment-required')));
+            const example=discoveryTerms.extensions.bazaar.info.input.body;
             assert.ok(example.records.length>0&&example.requiredFields.length>0);
-            for(const r of [await call('/validate-json'),await post('/validate-json'),await post('/validate-json','{}')]){
+            if(production)assert.deepEqual(api.paths['/validate-json'].post.requestBody.content['application/json'].example,example);
+            else {assert.equal(api.paths['/validate-json'],undefined);assert.equal(api.paths['/verify-transfer'],undefined);}
+            for(const r of [discovery,await post('/validate-json'),await post('/validate-json','{}')]){
               assert.equal(r.status,402);assert.equal(r.headers.get('aegi-discovery-only'),'true');
               const terms=JSON.parse(atob(r.headers.get('payment-required')));
               assert.match(terms.error,/Discovery only/);assert.equal(terms.x402Version,2);
@@ -72,7 +79,8 @@ jobs:
             const terms=JSON.parse(atob(valid.headers.get('payment-required')));
             assert.ok(terms.accepts.some(a=>a.amount===(production?'10000':'1000')&&a.network===(production?'eip155:8453':'eip155:84532')));
             assert.equal((await call('/.well-known/aegi-beacon.json')).status,200);
-            const transfer=await post('/verify-transfer',JSON.stringify(api.paths['/verify-transfer'].post.requestBody.content['application/json'].example));
+            const transferInput=production?api.paths['/verify-transfer'].post.requestBody.content['application/json'].example:{transaction:'0x'+'1'.repeat(64),recipient:'0x'+'2'.repeat(40),amount:'1000000'};
+            const transfer=await post('/verify-transfer',JSON.stringify(transferInput));
             assert.equal(transfer.status,402);assert.equal(transfer.headers.get('payment-response'),null);
             console.log('PREFLIGHT QUALIFIED',production?'production':'exact preview',base,'discovery preserved, invalid input rejected, valid terms verified, zero signed payments');
           }
