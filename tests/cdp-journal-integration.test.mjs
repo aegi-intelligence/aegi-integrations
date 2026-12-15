@@ -178,3 +178,50 @@ test("flags absent preserves existing PayAI transport and does not require CDP s
   assert.equal(settles,1);assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"existing");
  }finally{globalThis.fetch=old;j.db.close();}
 });
+
+test("Optimism read-only failover uses a complete second snapshot after rate limit; exactly one settlement",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0;const fallbackMethods=[];
+ const tx=hash("5"),blockHash=hash("6"),recipient="0x"+"7".repeat(40);
+ try{
+  globalThis.fetch=async(url,o)=>{
+   const data=JSON.parse(o.body);
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    settles++;return Response.json({success:true,network,transaction:hash("8")});
+   }
+   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   if(url==="https://mainnet.optimism.io")return new Response("",{status:429});
+   assert.equal(url,"https://optimism-rpc.publicnode.com");fallbackMethods.push(data.method);
+   if(data.method==="eth_chainId")return Response.json({result:"0xa"});
+   if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
+   if(data.method==="eth_getBlockByNumber")return Response.json({result:data.params[0]==="finalized"?{number:"0x20"}:{hash:blockHash}});
+   throw Error("unexpected RPC");
+  };
+  const make=()=>new Request(origin+"/verify-transfer",{method:"POST",headers:{"Content-Type":"application/json","PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof("/verify-transfer","a"))).toString("base64")},body:JSON.stringify({transaction:tx,recipient,amount:"1000000"})});
+  const first=await verifyTransfer(make(),j.env);assert.equal(first.status,200);assert.equal((await first.json()).status,"confirmed");
+  assert.deepEqual(fallbackMethods.sort(),["eth_chainId","eth_getBlockByNumber","eth_getBlockByNumber","eth_getTransactionReceipt"].sort());
+  assert.equal((await verifyTransfer(make(),j.env)).status,200);assert.equal(settles,1);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("Both evidence providers unavailable means no reservation, no settle, safe failure reason",async()=>{
+ const j=journal(env),old=globalThis.fetch;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.endsWith("/verify"))return Response.json({isValid:true});
+   if(url.endsWith("/settle"))throw Error("must not settle");
+   return new Response("private upstream error",{status:429});
+  };
+  const r=await verifyTransfer(new Request(origin+"/verify-transfer",{method:"POST",headers:{"Content-Type":"application/json","PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof("/verify-transfer","a"))).toString("base64")},body:JSON.stringify({transaction:hash("5"),recipient:"0x"+"7".repeat(40),amount:"1000000"})}),j.env);
+  assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:"indeterminate",reason:"optimism_rpc_rate_limited",settlement_started:false});
+  assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n,0);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("CDP verification unavailable is explicitly before settlement",async()=>{
+ const j=journal(env),old=globalThis.fetch;let calls=0;
+ try{
+  globalThis.fetch=async(url)=>{calls++;assert.ok(url.endsWith("/verify"));return new Response("private error",{status:503});};
+  const r=await verifyTransfer(request(proof()),j.env);
+  assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:"indeterminate",reason:"facilitator_verify_unavailable",settlement_started:false});
+  assert.equal(calls,1);assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n,0);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
