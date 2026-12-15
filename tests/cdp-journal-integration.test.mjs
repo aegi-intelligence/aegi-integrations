@@ -232,11 +232,12 @@ test("testnet journal diagnostic uses read-only methods, no payment or reservati
  try{
   globalThis.fetch=async(url,o)=>{
    const d=JSON.parse(o.body);assert.ok(["eth_chainId","eth_getBlockByNumber"].includes(d.method));assert.ok(!o.headers.Authorization);
-   if(url.includes("publicnode")){const e=new Error("private redirect details");throw e}
+   assert.equal(o.redirect,"manual");
+   if(url.includes("publicnode"))return new Response(null,{status:307,headers:{Location:"https://private-redirect.invalid/private-redirect-details"}});
    return Response.json({result:d.method==="eth_chainId"?"0xa":{number:"0x20"}});
   };
   const make=()=>new Request("https://journal.invalid/__internal/optimism-probe");
   const denied=await main.j.fetch(make());assert.equal(denied.status,404);
-  const r=await j.j.fetch(make());assert.equal(r.status,200);const d=await r.json();assert.equal(d.payment_executed,false);assert.equal(d.checks[0].chain_ok,true);assert.equal(d.checks[1].methods[0].transport_detail,"redirect");assert.ok(!JSON.stringify(d).includes("private redirect details"));assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n,0);
+  const r=await j.j.fetch(make());assert.equal(r.status,200);const d=await r.json();assert.equal(d.payment_executed,false);assert.equal(d.checks[0].chain_ok,true);assert.equal(d.checks[1].methods[0].transport_detail,"redirect");assert.ok(!JSON.stringify(d).includes("private-redirect"));assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n,0);
  }finally{globalThis.fetch=old;j.db.close();main.db.close();}
 });
