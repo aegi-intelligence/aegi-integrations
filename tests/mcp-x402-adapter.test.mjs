@@ -116,3 +116,12 @@ test("MCP logs and internal HTTP journal share an attempt ID; only control marke
  assert.ok(logs.every(x=>x.attempt_id===internalId&&x.source==="self_declared_control"));
  assert.ok(!JSON.stringify(logs).includes("synthetic-never-forward"));
 });
+
+test("MCP returns sanitized facilitator rejection codes rather than generic challenge",async()=>{
+ const code="invalid_exact_evm_payload_authorization_valid_before";
+ const r=await call({meta:{"x402/payment":proof},verifyTransfer:()=>Response.json({...terms,error:code},{status:402})});
+ assert.equal(r.isError,true);assert.equal(r.structuredContent.error,code);assert.deepEqual(JSON.parse(r.content[0].text),r.structuredContent);
+ assert.equal(r._meta?.["x402/payment-response"],undefined);
+ const generic=await call({meta:{"x402/payment":proof},verifyTransfer:()=>Response.json({...terms,error:"Payment required"},{status:402})});
+ assert.equal(generic.structuredContent.error,"Payment not accepted");
+});
