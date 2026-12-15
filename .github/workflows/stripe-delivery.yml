@@ -1,0 +1,52 @@
+name: Stripe Workflow Guard delivery qualification
+on:
+  pull_request:
+    paths:
+      - stripe-delivery/**
+      - .github/workflows/stripe-delivery.yml
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test stripe-delivery/worker.test.mjs
+  live-readonly-smoke:
+    if: github.event.pull_request.head.ref == 'fix/stripe-workflow-guard-delivery' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm public delivery is live and denies unauthorized access
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin='https://aegi-stripe-delivery.malglaivecyril.workers.dev';
+          const call=(path,options={})=>fetch(origin+path,{...options,redirect:'error',headers:{'User-Agent':'AEGI-controlled-stripe-delivery-smoke/1.0',...options.headers},signal:AbortSignal.timeout(10000)});
+          const health=await call('/health');
+          assert.equal(health.status,200);
+          const config=await health.json();
+          assert.equal(config.enabled,true);
+          assert.equal(config.mode,'live');
+          assert.equal(config.live_configured,true);
+          assert.equal(config.payment_creation,false);
+          for(const path of ['/download','/download?session_id=invalid-synthetic-reference']){
+            const denied=await call(path);
+            assert.equal(denied.status,403);
+            assert.match(denied.headers.get('cache-control')??'',/no-store/);
+            assert.doesNotMatch(denied.headers.get('content-type')??'',/application\/zip/i);
+          }
+          // No signed event, real session, Stripe API payment or customer data.
+          const webhook=await call('/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+          assert.equal(webhook.status,400);
+          assert.equal((await webhook.json()).error,'invalid signature');
+          console.log('STRIPE DELIVERY LIVE READONLY PASS: enabled, no payment creation, unauthenticated download denied, unsigned webhook denied; no paid delivery tested');
+          JS
