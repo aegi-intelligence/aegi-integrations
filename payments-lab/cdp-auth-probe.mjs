@@ -8,7 +8,7 @@ export async function supportedJwt(id,secret,now=Math.floor(Date.now()/1000)){
   if(raw.length!==64)throw Error("invalid Ed25519 credential format");
   const key=await crypto.subtle.importKey("jwk",{kty:"OKP",crv:"Ed25519",d:encode(raw.slice(0,32)),x:encode(raw.slice(32)),ext:false},{name:"Ed25519"},false,["sign"]);
   const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-  const message=json({alg:"EdDSA",typ:"JWT",kid:id,nonce})+"."+json({sub:id,iss:"cdp",aud:["cdp_service"],nbf:now,exp:now+120,uri:"GET api.cdp.coinbase.com/platform/v2/x402/supported"});
+  const message=json({alg:"EdDSA",typ:"JWT",kid:id,nonce})+"."+json({sub:id,iss:"cdp",iat:now,nbf:now,exp:now+120,uris:["GET api.cdp.coinbase.com/platform/v2/x402/supported"]});
   return message+"."+encode(new Uint8Array(await crypto.subtle.sign("Ed25519",key,new TextEncoder().encode(message))));
 }
 export async function cdpReadOnlyProbe(env,fetchImpl=fetch){
