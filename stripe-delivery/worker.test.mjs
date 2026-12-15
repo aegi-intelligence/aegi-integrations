@@ -133,3 +133,24 @@ test("live recovery never inherits sandbox recovery secrets",async()=>{
  assert.equal((await r.json()).recovery_enabled,false);
  assert.equal((await h.fetch(issue(),live)).status,404);
 });
+
+test("Stripe BELL is live-only, verified-order-only, and at most one send across retries",async()=>{
+ const liveId="cs_live_abcdefghijklmnopqrstuv";
+ const liveSecret="whsec_liveSynthetic";
+ const e={...env,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:liveSecret,STRIPE_LINK_ID_LIVE:"plink_live",STRIPE_PRICE_ID_LIVE:"price_live",BELL_ENABLED_LIVE:"1",TELEGRAM_BOT_TOKEN:"123456:synthetic",TELEGRAM_CHAT_ID:"123456"};
+ const paid={...session,id:liveId,livemode:true,payment_link:"plink_live",customer_details:{email:"private@example.test"}};
+ const lineItems={...items,data:[{...items.data[0],price:{id:"price_live"}}]};
+ const reservations=new Set(),messages=[];
+ e.ORDERS={put:async(k,v,o)=>{if(o?.onlyIf){assert.equal(o.onlyIf.get("If-None-Match"),"*");if(reservations.has(k))return null;reservations.add(k);}return {key:k};}};
+ let current=paid,fail=false;
+ const h=createHandler(async(url,opts)=>{
+  if(url.startsWith("https://api.telegram.org/")){const m=JSON.parse(opts.body);messages.push(m);assert.equal(m.allow_paid_broadcast,false);assert.equal(m.protect_content,true);assert.ok(!m.text.includes(liveId));assert.ok(!m.text.includes("private@example.test"));if(fail)throw Error("synthetic delivery error");return Response.json({ok:true});}
+  return Response.json(url.includes("/line_items")?lineItems:current);
+ });
+ async function event(){const raw=JSON.stringify({type:"v1.checkout.session.completed",livemode:true,related_object:{id:liveId,type:"checkout.session"}});const t=Math.floor(Date.now()/1000),encoder=new TextEncoder(),key=await crypto.subtle.importKey("raw",encoder.encode(liveSecret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);const mac=await crypto.subtle.sign("HMAC",key,encoder.encode(t+"."+raw));return new Request("https://example.test/webhook",{method:"POST",body:raw,headers:{"Stripe-Signature":"t="+t+",v1="+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("")}});}
+ current={...paid,payment_status:"unpaid"};assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,0);
+ current=paid;assert.equal((await h.fetch(await event(),{...e,BELL_ENABLED_LIVE:"0"})).status,200);assert.equal(messages.length,0);
+ const results=await Promise.all([h.fetch(await event(),e),h.fetch(await event(),e)]);assert.ok(results.every(x=>x.status===200));assert.equal(messages.length,1);assert.equal(reservations.size,1);assert.match(messages[0].text,/49\.00 USD/);
+ assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,1);
+ reservations.clear();fail=true;assert.equal((await h.fetch(await event(),e)).status,200);assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,2);
+});
