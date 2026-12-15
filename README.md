@@ -31,7 +31,7 @@ A PASS is limited to the documented checks. Never execute downstream actions wit
 
 ## Stripe B2B — alternative to cryptocurrency
 
-[AEGI Stripe Live status](https://aegi-stripe-live.malglaivecyril.workers.dev/health) · Contact [AEGI onboarding](mailto:aegi.intelligence@proton.me). Contracted hosted JSON integrity checks at **$0.01 per completed validation** (taxes may apply), with an agreed consumption cap and USD invoicing. Open to inbound B2B enrollment requests without prior invitation; contact AEGI for contract approval. No self-service enrollment, automatic renewal or collection. Draft billing remains disabled until qualified. The public status endpoint is read-only and does not execute a paid check. Existing x402 and Apify services remain unchanged.
+[AEGI Stripe Live status](https://aegi-stripe-live.malglaivecyril.workers.dev/health) · Contact [AEGI onboarding](mailto:aegi.intelligence@proton.me). Contracted hosted JSON integrity checks at **$0.01 per completed validation** (taxes may apply), with an agreed consumption cap and USD invoicing. Open to inbound B2B enrollment requests without prior invitation; contact AEGI for contract approval. For a contract request, include organization name, estimated monthly calls, intended workflow and billing country (no credentials or data payloads). The pilot supports an agreed cap of 100–10,000 calls per UTC calendar month. Check the live status before assuming usage is available. No self-service enrollment, automatic renewal or collection. Invoice issuance remains disabled until qualified. The public status endpoint is read-only and does not execute a paid check. Existing x402 and Apify services remain unchanged.
 
 ## Choose your AEGI validation product
 

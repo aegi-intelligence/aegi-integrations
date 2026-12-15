@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-14",
+  "updated": "2026-12-15",
   "publisher": "AEGI Intelligence",
   "purpose": "Public offer information for human and machine-assisted product discovery. This file is descriptive only and does not authorize or execute purchases.",
   "offers": [
@@ -125,12 +125,28 @@
         "max 10 records per validation",
         "4096 bytes",
         "prior contract and agreed cap required",
-        "draft billing not yet activated",
+        "invoice issuance pending qualification; verify live status",
         "no autonomous enrollment or automatic collection"
       ],
       "checkout": "Any interested B2B customer may contact AEGI for contract approval without prior invitation; status endpoint is read-only and does not authorize payment",
       "automatic_payments": false,
-      "invitation_required": false
+      "invitation_required": false,
+      "limits": {
+        "contract_cap_min": 100,
+        "contract_cap_max": 10000,
+        "period": "UTC calendar month"
+      },
+      "onboarding_request": {
+        "method": "email",
+        "subject": "AEGI B2B — JSON validation",
+        "requested_details": [
+          "Business or organization name",
+          "Expected monthly validation volume",
+          "Intended integration or workflow",
+          "Billing country"
+        ],
+        "instructions": "Request approval voluntarily. Do not send API keys, personal records or JSON payloads. Contract approval and live status check precede usage."
+      }
     }
   ],
   "automatic_payments": false
