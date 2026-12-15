@@ -251,6 +251,26 @@ async function optimismRead(url,method,params,signal){
   if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
   return d.result;
 }
+// Qualification only. Fixed read-only RPC methods, no payment or stored data.
+export async function optimismDiagnostic(transaction){
+  const checks=await Promise.all(optimismSources.map(async url=>{
+    const methods=[];
+    async function run(method,params){
+      const start=Date.now();
+      try{
+        const result=await optimismRead(url,method,params,AbortSignal.timeout(6000));
+        methods.push({method,status:result==null?"null":"ok",elapsed_ms:Date.now()-start});
+        return result;
+      }catch(e){methods.push({method,status:evidenceReason(e),elapsed_ms:Date.now()-start});return null;}
+    }
+    const chain=await run("eth_chainId",[]);
+    const finalized=await run("eth_getBlockByNumber",["finalized",false]);
+    const receipt=transaction?await run("eth_getTransactionReceipt",[transaction]):null;
+    const block=receipt&&/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")?await run("eth_getBlockByNumber",[receipt.blockNumber,false]):null;
+    return {provider:new URL(url).hostname,chain_ok:chain==="0xa",finalized_block_present:!!finalized?.number,receipt_present:!!receipt,canonical_block_match:!!block?.hash&&block.hash===receipt?.blockHash,methods};
+  }));
+  return {checks,payment_executed:false};
+}
 const optimismReasons=new Set(["optimism_rpc_transport","optimism_rpc_rate_limited","optimism_rpc_http","optimism_rpc_invalid_response","optimism_rpc_invalid_evidence","optimism_chain_mismatch"]);
 function evidenceReason(error){return optimismReasons.has(error?.message)?error.message:"optimism_rpc_invalid_evidence";}
 async function verdictAt([transaction, recipient, amount], url, signal) {
@@ -466,6 +486,13 @@ export class AegiPaymentJournal extends DurableObject {
   }
 
   async fetch(request) {
+    // This route is reachable only through the authenticated preview diagnostic.
+    if(new URL(request.url).pathname==="/__internal/optimism-probe"){
+      if(request.method!=="GET"||this.payment.network!=="eip155:84532"||this.guardEnv.AEGI_ENABLE_CDP_TESTNET!=="1")return reply(404,{error:"unknown route"});
+      const tx=new URL(request.url).searchParams.get("tx");
+      if(tx!==null&&!hash.test(tx))return reply(400,{error:"invalid transaction"});
+      return reply(200,await optimismDiagnostic(tx));
+    }
     try {
       return await this.verify(request);
     } catch {
