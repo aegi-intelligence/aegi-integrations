@@ -54,3 +54,13 @@ agentcash.fetch(url="https://aegi-integrations.malglaivecyril.workers.dev/valida
 ```
 
 Do not execute the paid example during a no-spend qualification.
+
+## Native MPP option (Mainnet pilot)
+
+First discover and inspect the schema for https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp. Only after explicit buyer authorization, generate and privately retain a fresh cryptographically random 32-byte lowercase hexadecimal Idempotency-Key with the exact request. AgentCash's official fetch documentation specifies additional headers as strings in Name: value format. Pass the header, MPP protocol, Base network and 0.01 USD cap; inspect the installed tool schema before execution. Example parameter template (not an instruction to spend):
+
+```json
+{"url":"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp","method":"POST","body":"{\"records\":[{\"id\":\"order-1\",\"amount\":25}],\"requiredFields\":[\"id\",\"amount\"]}","headers":["Idempotency-Key: <private locally generated 64-character hex key>"],"paymentProtocol":"mpp","paymentNetwork":"base","maxAmount":0.01}
+```
+
+Do not sign a discovery-only challenge. Do not retry with another key or rail while payment is uncertain. Retain the native Payment-Receipt and verification ID. MPP mainnet settlement through AgentCash has not yet been independently qualified. See https://agentcash.dev/docs/tools/fetch.
