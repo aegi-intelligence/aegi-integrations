@@ -235,7 +235,7 @@ export default {async fetch(req,env){
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path===GUARD_PATH){if(!guardEnabled(env))return reply({error:"unknown route"},404);return verifyTransfer(req,env);}
  if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
- if(path==="/private"||path==="/private/cdp-check")return privateDashboard(req,env);
+ if(path==="/private"||path==="/private/cdp-check"||path==="/private/optimism-check")return privateDashboard(req,env);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=[BEACON_PATH,"/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
