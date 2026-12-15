@@ -90,3 +90,17 @@ export async function qualifyLiveReadOnly({key,expectedAccount,transport=(url,op
  }catch{if(reason==="response_received")reason="invalid_stripe_response";}
  return result();
 }
+
+ // Invoice status is not a bank settlement. Never create or alter any Stripe object here.
+export async function reconcileInvoiceReadOnly({ledger,call,expectedAccount}){
+ const c=ledger.contract,b=ledger.batch;
+ if(!c||!b||!inv.test(b.invoice_id??"")||!item.test(b.item_id??"")||!hex.test(b.batch_digest??"")||!Number.isInteger(b.count)||b.count<50||b.count>c.cap||ledger.count()!==b.count)throw Error("no qualified sealed invoice");
+ await assertCustomer(call,expectedAccount,c.customer);
+ const x=await call("/invoices/"+b.invoice_id);
+ const l=x?.lines?.data?.[0];
+ if(x?.object!=="invoice"||x.id!==b.invoice_id||x.livemode!==true||x.customer!==c.customer||x.currency!=="usd"||x.metadata?.aegi_batch!==b.batch_digest||x.metadata?.aegi_purpose!=="live_b2b_draft_v1"||x.collection_method!=="send_invoice"||x.subtotal!==b.count||x.lines?.has_more!==false||x.lines?.data?.length!==1||l?.parent?.invoice_item_details?.invoice_item!==b.item_id||l.amount!==b.count||Number(l.quantity)!==b.count||l.currency!=="usd"||l.livemode!==true||l.pricing?.price_details?.price!==livePrice)throw Error("invoice reconciliation mismatch");
+ if(!["draft","open","paid","void","uncollectible"].includes(x.status)||![x.total,x.amount_due,x.amount_paid,x.amount_remaining].every(v=>Number.isSafeInteger(v)&&v>=0))throw Error("invoice state invalid");
+ const reportedPaid=x.status==="paid"&&x.amount_remaining===0;
+ if(x.status==="paid"&&!reportedPaid)throw Error("invoice status inconsistent");
+ return {invoice_id:b.invoice_id,period:c.period,usage_count:b.count,subtotal_minor:b.count,currency:"usd",invoice_status:x.status,total_minor:x.total,amount_due_minor:x.amount_due,amount_paid_minor:x.amount_paid,amount_remaining_minor:x.amount_remaining,stripe_reports_paid:reportedPaid,cash_receipt_verified:false,bank_payout_verified:false,read_only:true,notification_sent:false};
+}
