@@ -178,3 +178,43 @@ test("flags absent preserves existing PayAI transport and does not require CDP s
   assert.equal(settles,1);assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"existing");
  }finally{globalThis.fetch=old;j.db.close();}
 });
+
+test("Mainnet CDP cap counts reservations even when settlement is uncertain; subsequent fresh calls use legacy provider",async()=>{
+ const j=journal({...env,AEGI_CDP_ROUTES:"/validate-json",AEGI_CDP_MAINNET_ATTEMPT_CAP:"1"}),old=globalThis.fetch;
+ let cdpSettles=0,legacySettles=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    cdpSettles++;throw Error("uncertain");
+   }
+   if(url.includes("payai")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    legacySettles++;return Response.json({success:true,network,transaction:hash("f")});
+   }
+   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+  };
+  assert.equal((await verifyTransfer(request(proof("/validate-json","c")),j.env)).status,503);
+  assert.equal((await verifyTransfer(request(proof("/validate-json","d")),j.env)).status,200);
+  assert.equal(cdpSettles,1);assert.equal(legacySettles,1);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("Concurrent different authorizations cannot exceed CDP cap",async()=>{
+ const j=journal({...env,AEGI_CDP_MAINNET_ATTEMPT_CAP:"1"}),old=globalThis.fetch;let cdpSettles=0,legacySettles=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    cdpSettles++;return Response.json({success:true,network,transaction:hash("f")});
+   }
+   if(url.includes("payai")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    legacySettles++;return Response.json({success:true,network,transaction:hash("b")});
+   }
+   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+  };
+  const both=await Promise.all([verifyTransfer(request(proof("/validate-json","c")),j.env),verifyTransfer(request(proof("/validate-json","d")),j.env)]);
+  assert.ok(both.every(r=>[200,503].includes(r.status)));assert.equal(cdpSettles,1);assert.ok(legacySettles<=1);
+  assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls WHERE facilitator_provider='cdp'").get().n,1);
+ }finally{globalThis.fetch=old;j.db.close();}
+});

@@ -539,6 +539,12 @@ export class AegiPaymentJournal extends DurableObject {
     const guardResult=guard?await evaluateHostedGuard(body,this.guardEnv):null;
     if(guard&&(!guardResult||!["PASS","FAIL"].includes(guardResult.status))){audit(request,"guard_input_unavailable");return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});}
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
+    // Optional operator cap counts all CDP mainnet reservations, including uncertain
+    // settlements. No automatic reset and no retry of irreversible settlement.
+    const capValue=this.guardEnv.AEGI_CDP_MAINNET_ATTEMPT_CAP;
+    const cdpCap=typeof capValue==="string"&&/^[1-9][0-9]{0,2}$/.test(capValue)?Number(capValue):0;
+    const capApplies=network==="eip155:8453"&&capValue!==undefined;
+    const cdpCapReached=()=>capApplies&&(cdpCap===0||Number(this.sql.exec("SELECT COUNT(*) AS n FROM calls WHERE facilitator_provider = 'cdp'").toArray()[0].n)>=cdpCap);
     let provider="existing", transport;
     // Default remains PayAI in production. No client header can enable CDP:
     // the outer wrapper overwrites ingress, and both flags are operator-only.
@@ -546,6 +552,8 @@ export class AegiPaymentJournal extends DurableObject {
       const {journalProvider,canonicalCdpResource,createCdpJournalTransport}=await import("./payments-lab/cdp-journal-adapter.mjs");
       const ingress=request.headers.get("x-aegi-ingress");
       provider=journalProvider(this.guardEnv,{network,path,ingress,requestUrl:request.url});
+      // Switch only BEFORE verify, never after any settlement has been attempted.
+      if(provider==="cdp"&&cdpCapReached())provider="existing";
       if(provider==="cdp"){
         const terms=await challenge().json();
         const canonicalResource=canonicalCdpResource({network,path,ingress,requestUrl:request.url,proofResource:proof.resource,challengeResource:terms.resource});
@@ -576,6 +584,9 @@ export class AegiPaymentJournal extends DurableObject {
       if(!["PASS","FAIL"].includes(fresh.status))return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});
       result={...fresh,evaluated_at_ms:checkedAtMs};
     }
+    // No await between this cap check and the synchronous unique reservation.
+    // Concurrent requests cannot exceed the operator's cap.
+    if(provider==="cdp"&&cdpCapReached())return reply(503,{status:"indeterminate",reason:"cdp_pilot_cap_reached",settlement_started:false});
     const reserved = this.sql.exec(
       "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block, facilitator_provider) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
       id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock, provider,
