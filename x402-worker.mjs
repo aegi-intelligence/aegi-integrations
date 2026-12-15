@@ -51,7 +51,7 @@ function guardChallenge(payment,request) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
-const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only; use the documented example to prepare a valid purchase before signing. Nonempty POST must contain a valid batch. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
 const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
   records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
   requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
