@@ -90,3 +90,67 @@ test("signed thin checkout notification verifies session with Stripe and ignores
  const bad=new Request("https://example.test/webhook",{method:"POST",body:wrong,headers:{"Stripe-Signature":await signed(wrong)}});
  assert.equal((await h.fetch(bad,e)).status,400);
 });
+
+const recoveryEnv={...env,RECOVERY_ENABLED:"1",RECOVERY_OPERATOR_KEY:"a".repeat(64),RECOVERY_TOKEN_KEY:"b".repeat(64)};
+const email="synthetic@example.test";
+const issue=(key=recoveryEnv.RECOVERY_OPERATOR_KEY,address=email)=>new Request("https://example.test/operator/recovery",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({session_id:id,checkout_email:address})});
+const recoveryHandler=(patch={},clock=Date.now)=>createHandler(async url=>Response.json(url.includes("/line_items")?items:{...session,customer_details:{email},...patch}),clock);
+test("recovery stays off by default and requires operator authentication",async()=>{
+ const h=createHandler(async()=>assert.fail("unauthorized recovery must not call Stripe"));
+ assert.equal((await h.fetch(issue(),env)).status,404);
+ assert.equal((await h.fetch(issue("c".repeat(64)),recoveryEnv)).status,403);
+ assert.equal((await h.fetch(issue(),{...recoveryEnv,RECOVERY_TOKEN_KEY:recoveryEnv.RECOVERY_OPERATOR_KEY})).status,404);
+});
+test("recovery requires matching checkout email and qualified paid order",async()=>{
+ const h=recoveryHandler();
+ assert.equal((await h.fetch(issue(undefined,"other@example.test"),recoveryEnv)).status,403);
+ assert.equal((await recoveryHandler({payment_status:"unpaid"}).fetch(issue(),recoveryEnv)).status,403);
+ assert.equal((await h.fetch(issue(),{...recoveryEnv,ARTIFACTS:{head:async()=>null}})).status,503);
+});
+test("encrypted recovery token hides session and email, expires, and rechecks payment",async()=>{
+ let time=1797300000000;
+ const h=recoveryHandler({},()=>time);
+ const r=await h.fetch(issue(),recoveryEnv);
+ assert.equal(r.status,200);assert.match(r.headers.get("Cache-Control"),/no-store/);
+ const data=await r.json();assert.equal(data.expires_in_seconds,86400);
+ assert.ok(!JSON.stringify(data).includes(id));assert.ok(!JSON.stringify(data).includes(email));
+ assert.match(data.download_path,/^\/download\?token=v1\./);
+ const redeem=()=>new Request("https://example.test"+data.download_path);
+ const downloaded=await h.fetch(redeem(),recoveryEnv);assert.equal(downloaded.status,200);assert.equal(await downloaded.text(),"synthetic zip");
+ const refunded={...session.payment_intent,latest_charge:{...session.payment_intent.latest_charge,refunded:true,amount_refunded:4900}};
+ assert.equal((await recoveryHandler({payment_intent:refunded},()=>time).fetch(redeem(),recoveryEnv)).status,403);
+ assert.equal((await h.fetch(redeem(),{...recoveryEnv,RECOVERY_TOKEN_KEY:"c".repeat(64)})).status,403);
+ const tampered=data.download_path.replace(/(token=v1\.[A-Za-z0-9_-]+\.)([A-Za-z0-9_-])/,(m,a,b)=>a+(b==="A"?"B":"A"));
+ assert.equal((await h.fetch(new Request("https://example.test"+tampered),recoveryEnv)).status,403);
+ assert.equal((await h.fetch(new Request("https://example.test"+data.download_path+"&session_id="+id),recoveryEnv)).status,403);
+ time+=86400000;
+ assert.equal((await h.fetch(redeem(),recoveryEnv)).status,403);
+});
+test("live recovery never inherits sandbox recovery secrets",async()=>{
+ const live={...recoveryEnv,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:"whsec_liveSynthetic",STRIPE_LINK_ID_LIVE:"plink_live",STRIPE_PRICE_ID_LIVE:"price_live"};
+ const h=createHandler(async()=>assert.fail("must not call Stripe"));
+ const r=await h.fetch(new Request("https://example.test/health"),live);
+ assert.equal((await r.json()).recovery_enabled,false);
+ assert.equal((await h.fetch(issue(),live)).status,404);
+});
+
+test("Stripe BELL is live-only, verified-order-only, and at most one send across retries",async()=>{
+ const liveId="cs_live_abcdefghijklmnopqrstuv";
+ const liveSecret="whsec_liveSynthetic";
+ const e={...env,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:liveSecret,STRIPE_LINK_ID_LIVE:"plink_live",STRIPE_PRICE_ID_LIVE:"price_live",BELL_ENABLED_LIVE:"1",TELEGRAM_BOT_TOKEN:"123456:synthetic",TELEGRAM_CHAT_ID:"123456"};
+ const paid={...session,id:liveId,livemode:true,payment_link:"plink_live",customer_details:{email:"private@example.test"}};
+ const lineItems={...items,data:[{...items.data[0],price:{id:"price_live"}}]};
+ const reservations=new Set(),messages=[];
+ e.ORDERS={put:async(k,v,o)=>{if(o?.onlyIf){assert.equal(o.onlyIf.get("If-None-Match"),"*");if(reservations.has(k))return null;reservations.add(k);}return {key:k};}};
+ let current=paid,fail=false;
+ const h=createHandler(async(url,opts)=>{
+  if(url.startsWith("https://api.telegram.org/")){const m=JSON.parse(opts.body);messages.push(m);assert.equal(m.allow_paid_broadcast,false);assert.equal(m.protect_content,true);assert.ok(!m.text.includes(liveId));assert.ok(!m.text.includes("private@example.test"));if(fail)throw Error("synthetic delivery error");return Response.json({ok:true});}
+  return Response.json(url.includes("/line_items")?lineItems:current);
+ });
+ async function event(){const raw=JSON.stringify({type:"v1.checkout.session.completed",livemode:true,related_object:{id:liveId,type:"checkout.session"}});const t=Math.floor(Date.now()/1000),encoder=new TextEncoder(),key=await crypto.subtle.importKey("raw",encoder.encode(liveSecret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);const mac=await crypto.subtle.sign("HMAC",key,encoder.encode(t+"."+raw));return new Request("https://example.test/webhook",{method:"POST",body:raw,headers:{"Stripe-Signature":"t="+t+",v1="+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("")}});}
+ current={...paid,payment_status:"unpaid"};assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,0);
+ current=paid;assert.equal((await h.fetch(await event(),{...e,BELL_ENABLED_LIVE:"0"})).status,200);assert.equal(messages.length,0);
+ const results=await Promise.all([h.fetch(await event(),e),h.fetch(await event(),e)]);assert.ok(results.every(x=>x.status===200));assert.equal(messages.length,1);assert.equal(reservations.size,1);assert.match(messages[0].text,/49\.00 USD/);
+ assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,1);
+ reservations.clear();fail=true;assert.equal((await h.fetch(await event(),e)).status,200);assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,2);
+});
