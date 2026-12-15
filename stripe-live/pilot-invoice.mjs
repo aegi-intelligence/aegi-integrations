@@ -5,7 +5,7 @@ export const livePrice="price_1UmFVaCedOwulQvi9wCxuGTp";
 export const liveProduct="prod_VnrEgUUMfwG55b";
 const windowMs=20*60*60*1000;
 const inv=/^in_[A-Za-z0-9]{1,128}$/,item=/^ii_[A-Za-z0-9]{1,128}$/;
-export function stripeClient({key,expectedAccount,transport=fetch}){
+export function stripeClient({key,expectedAccount,transport=(url,options)=>globalThis.fetch(url,options)}){
  if(!/^rk_live_[A-Za-z0-9_]{8,256}$/.test(key??"")||!/^acct_[A-Za-z0-9]{1,128}$/.test(expectedAccount??""))throw Error("restricted live configuration required");
  return async (path,params,idempotencyKey)=>{
   if(!/^\/(account|customers\/cus_[A-Za-z0-9]+|prices\/price_[A-Za-z0-9]+|invoices(?:\/in_[A-Za-z0-9]+)?|invoiceitems)$/.test(path))throw Error("unsupported operation");
@@ -61,15 +61,32 @@ export async function makeDraft({ledger,call,expectedAccount,clock=()=>Date.now(
 }
 
  // Administrator-only preflight: exactly two GETs, no Stripe writes or customer data.
-export async function qualifyLiveReadOnly({key,expectedAccount,transport=fetch}){
+export async function qualifyLiveReadOnly({key,expectedAccount,transport=(url,options)=>globalThis.fetch(url,options),diagnostics=false}){
  const checks={account_verified:false,price_verified:false};
+ let stage="account",http_status=null,reason="not_started";
+ const observed=async(url,options)=>{
+  http_status=null;
+  try{
+   const res=await transport(url,options);
+   http_status=res.status;
+   reason=res.ok?"response_received":res.status===401?"stripe_authentication_failed":res.status===403?"stripe_permission_denied":res.status===429?"stripe_rate_limited":"stripe_http_error";
+   return res;
+  }catch(err){
+   reason=err?.name==="TimeoutError"||err?.name==="AbortError"?"transport_timeout":err?.name==="TypeError"&&/illegal invocation/i.test(err.message??"")?"transport_binding_error":"transport_failed";
+   throw err;
+  }
+ };
+ const result=()=>diagnostics?{...checks,diagnostic:{stage,http_status,reason}}:checks;
  try{
-  const call=stripeClient({key,expectedAccount,transport});
+  reason="configuration_invalid";
+  const call=stripeClient({key,expectedAccount,transport:observed});
   const a=await call("/account");
   checks.account_verified=a?.object==="account"&&a.id===expectedAccount&&a.charges_enabled===true;
-  if(!checks.account_verified)return checks;
+  if(!checks.account_verified){reason="account_mismatch_or_inactive";return result();}
+  stage="price";http_status=null;reason="not_started";
   const p=await call("/prices/"+livePrice);
   checks.price_verified=p?.object==="price"&&p.id===livePrice&&p.livemode===true&&p.active===true&&p.product===liveProduct&&p.type==="one_time"&&p.currency==="usd"&&p.unit_amount===1;
- }catch{/* never expose remote errors, IDs, response bodies or credentials */}
- return checks;
+  reason=checks.price_verified?"verified":"price_mismatch";
+ }catch{if(reason==="response_received")reason="invalid_stripe_response";}
+ return result();
 }

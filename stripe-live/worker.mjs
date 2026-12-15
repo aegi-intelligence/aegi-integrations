@@ -66,7 +66,7 @@ export default {async fetch(r,e){
   const t=tokenOf(r),c=configChecks(e);
   if(!t||!c.admin_digest_valid||!equal(await digest(t),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
   if(!c.stripe_key_format_valid||!c.account_configured)return reply(503,{error:"Stripe configuration invalid",account_verified:false,price_verified:false});
-  const checks=await qualifyLiveReadOnly({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+  const checks=await qualifyLiveReadOnly({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID,diagnostics:true});
   return reply(checks.account_verified&&checks.price_verified?200:503,{...checks,read_only:true,collection_enabled:false});
  }
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});

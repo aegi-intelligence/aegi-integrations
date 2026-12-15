@@ -81,3 +81,25 @@ test("live preflight reads only the expected account and price, fails closed",as
  assert.deepEqual(await qualifyLiveReadOnly({...args,transport:async(url)=>new URL(url).pathname==="/v1/account"?Response.json({object:"account",id:account,charges_enabled:true}):Response.json({object:"price",id:livePrice,unit_amount:2})}),{account_verified:true,price_verified:false});
  assert.deepEqual(await qualifyLiveReadOnly({...args,transport:async()=>new Response("secret error",{status:403})}),{account_verified:false,price_verified:false});
 });
+
+test("operator diagnostics distinguish upstream denial, transport failure and account mismatch",async()=>{
+ const args={key:"rk_live_synthetic123",expectedAccount:account,diagnostics:true};
+ for(const [status,reason] of [[401,"stripe_authentication_failed"],[403,"stripe_permission_denied"],[429,"stripe_rate_limited"],[500,"stripe_http_error"]]){
+  const out=await qualifyLiveReadOnly({...args,transport:async()=>new Response("synthetic-secret-error",{status})});
+  assert.deepEqual(out,{account_verified:false,price_verified:false,diagnostic:{stage:"account",http_status:status,reason}});
+ }
+ const err=await qualifyLiveReadOnly({...args,transport:async()=>{throw new TypeError("Illegal invocation synthetic-secret");}});
+ assert.deepEqual(err.diagnostic,{stage:"account",http_status:null,reason:"transport_binding_error"});
+ const bad=await qualifyLiveReadOnly({...args,transport:async()=>Response.json({object:"account",id:"acct_wrong",charges_enabled:true})});
+ assert.equal(bad.diagnostic.reason,"account_mismatch_or_inactive");
+ const price=await qualifyLiveReadOnly({...args,transport:async(url)=>new URL(url).pathname==="/v1/account"?Response.json({object:"account",id:account,charges_enabled:true}):new Response("synthetic-secret",{status:403})});
+ assert.deepEqual(price,{account_verified:true,price_verified:false,diagnostic:{stage:"price",http_status:403,reason:"stripe_permission_denied"}});
+});
+test("default Stripe transport calls global fetch with its receiver",async()=>{
+ const original=globalThis.fetch;
+ try{
+  globalThis.fetch=async function(url,opts){assert.equal(this,globalThis);assert.equal(opts.method,"GET");return Response.json(new URL(url).pathname==="/v1/account"?{object:"account",id:account,charges_enabled:true}:{object:"price",id:livePrice,livemode:true,active:true,product:liveProduct,type:"one_time",currency:"usd",unit_amount:1});};
+  const out=await qualifyLiveReadOnly({key:"rk_live_synthetic123",expectedAccount:account,diagnostics:true});
+  assert.deepEqual(out,{account_verified:true,price_verified:true,diagnostic:{stage:"price",http_status:200,reason:"verified"}});
+ }finally{globalThis.fetch=original;}
+});
