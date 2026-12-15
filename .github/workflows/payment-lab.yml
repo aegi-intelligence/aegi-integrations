@@ -88,7 +88,7 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm audit --omit=dev --audit-level=high
-      - run: node --test tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs
+      - run: node --test tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs tests/merchant-discovery.test.mjs
       - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/aegi-worker-build
       - name: Qualify actual Worker runtime (local only; no signing or settlement)
         run: |
