@@ -244,8 +244,11 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
 const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com"];
 async function optimismRead(url,method,params,signal){
   let r;
-  try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"error",signal}); }
+  try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"manual",signal}); }
   catch (e) { const failure=new Error("optimism_rpc_transport"); failure.transport_detail=signal.aborted||["TimeoutError","AbortError"].includes(e?.name)?"timeout_or_abort":/redirect/i.test(e?.message??"")?"redirect":/subrequest|limit/i.test(e?.message??"")?"runtime_limit":/illegal invocation/i.test(e?.message??"")?"runtime_binding":"network_or_runtime"; throw failure; }
+  // Workers compatibility date predates fetch_redirect_error. Manual mode
+  // plus explicit rejection prevents following any redirect on every runtime.
+  if(r.status>=300&&r.status<400){const failure=new Error("optimism_rpc_transport");failure.transport_detail="redirect";throw failure;}
   if(!r.ok)throw new Error(r.status===429?"optimism_rpc_rate_limited":"optimism_rpc_http");
   let d;try{d=await r.json()}catch{throw new Error("optimism_rpc_invalid_response")}
   if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
