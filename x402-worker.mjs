@@ -245,7 +245,7 @@ const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publi
 async function optimismRead(url,method,params,signal){
   let r;
   try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"error",signal}); }
-  catch { throw new Error("optimism_rpc_transport"); }
+  catch (e) { const failure=new Error("optimism_rpc_transport"); failure.transport_detail=signal.aborted||["TimeoutError","AbortError"].includes(e?.name)?"timeout_or_abort":/redirect/i.test(e?.message??"")?"redirect":/subrequest|limit/i.test(e?.message??"")?"runtime_limit":/illegal invocation/i.test(e?.message??"")?"runtime_binding":"network_or_runtime"; throw failure; }
   if(!r.ok)throw new Error(r.status===429?"optimism_rpc_rate_limited":"optimism_rpc_http");
   let d;try{d=await r.json()}catch{throw new Error("optimism_rpc_invalid_response")}
   if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
@@ -261,7 +261,7 @@ export async function optimismDiagnostic(transaction){
         const result=await optimismRead(url,method,params,AbortSignal.timeout(6000));
         methods.push({method,status:result==null?"null":"ok",elapsed_ms:Date.now()-start});
         return result;
-      }catch(e){methods.push({method,status:evidenceReason(e),elapsed_ms:Date.now()-start});return null;}
+      }catch(e){methods.push({method,status:evidenceReason(e),...(e?.transport_detail?{transport_detail:e.transport_detail}:{}),elapsed_ms:Date.now()-start});return null;}
     }
     const chain=await run("eth_chainId",[]);
     const finalized=await run("eth_getBlockByNumber",["finalized",false]);
