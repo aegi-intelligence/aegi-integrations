@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {PilotLedger,digest} from "./pilot-ledger.mjs";
-import {makeDraft,stripeClient,assertCustomer,livePrice,liveProduct} from "./pilot-invoice.mjs";
+import {makeDraft,stripeClient,assertCustomer,livePrice,liveProduct,qualifyLiveReadOnly} from "./pilot-invoice.mjs";
 const token="synthetic-pilot-token-12345678901234567890",customer="cus_fixture123",account="acct_fixture123";
 function fixture(){
  const db=new DatabaseSync(":memory:");const sql={exec(q,...args){const rows=db.prepare(q).all(...args);return {toArray:()=>rows}}};
@@ -65,4 +65,19 @@ test("real-mode contract checks with mocked Stripe: one draft, one item, no fina
  assert.deepEqual(await make(),first);assert.equal(posts,2);
  invoice.lines.data.push({amount:1});await assert.rejects(make(),/reconciliation failed/);assert.equal(posts,2);
  }finally{f.db.close();}
+});
+
+test("live preflight reads only the expected account and price, fails closed",async()=>{
+ const paths=[];
+ const transport=async(url,opts)=>{
+  assert.equal(opts.method,"GET");assert.equal(opts.body,undefined);assert.equal(opts.redirect,"error");
+  const path=new URL(url).pathname;paths.push(path);
+  return Response.json(path==="/v1/account"?{object:"account",id:account,charges_enabled:true}:{object:"price",id:livePrice,livemode:true,active:true,product:liveProduct,type:"one_time",currency:"usd",unit_amount:1});
+ };
+ const args={key:"rk_live_synthetic123",expectedAccount:account,transport};
+ assert.deepEqual(await qualifyLiveReadOnly(args),{account_verified:true,price_verified:true});
+ assert.deepEqual(paths,["/v1/account","/v1/prices/"+livePrice]);
+ assert.deepEqual(await qualifyLiveReadOnly({...args,transport:async()=>Response.json({object:"account",id:"acct_wrong",charges_enabled:true})}),{account_verified:false,price_verified:false});
+ assert.deepEqual(await qualifyLiveReadOnly({...args,transport:async(url)=>new URL(url).pathname==="/v1/account"?Response.json({object:"account",id:account,charges_enabled:true}):Response.json({object:"price",id:livePrice,unit_amount:2})}),{account_verified:true,price_verified:false});
+ assert.deepEqual(await qualifyLiveReadOnly({...args,transport:async()=>new Response("secret error",{status:403})}),{account_verified:false,price_verified:false});
 });
