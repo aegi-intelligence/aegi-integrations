@@ -63,7 +63,7 @@ function guardChallenge(payment,request) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
-const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only; use the documented example to prepare a valid purchase before signing. Nonempty POST must contain a valid batch. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
 const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
   records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
   requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
@@ -146,9 +146,7 @@ function directChallenge(payment,discoveryOnly=false,resourceUrl=directUrl) {
       schema:{$schema:"https://json-schema.org/draft/2020-12/schema",type:"object",properties:{
         input:{type:"object",properties:{type:{const:"http",type:"string"},method:{type:"string",enum:["POST"]},bodyType:{const:"json",type:"string"},body:directSchema},
           required:["type","method","bodyType","body"],additionalProperties:false},
-        output:{type:"object",properties:{type:{const:"json",type:"string"},example:{type:"object",properties:{
-          status:{type:"string",enum:["PASS","FAIL"]},validator:{type:"string"},records_checked:{type:"integer"},issue_count:{type:"integer"},
-          issues:{type:"array",items:{type:"object"}},verification_id:{type:"string",pattern:"^[0-9a-f]{64}$"}},required:["status","validator","records_checked","issue_count","issues","verification_id"]}},required:["type","example"]}
+        output:{type:"object",properties:{type:{type:"string"},example:{type:"object"}},required:["type"]}
       },required:["input"]}
     }}};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
@@ -210,16 +208,7 @@ function paymentChallenge(payment,resourceUrl=transferVerification.url) {
             type: { const: "http", type: "string" }, method: { type: "string", enum: ["POST"] },
             bodyType: { const: "json", type: "string" }, body: bodySchema
           }, required: ["type", "method", "bodyType", "body"], additionalProperties: false },
-          output: { type: "object", properties: {
-            type: { type: "string", const: "json" },
-            example: { type: "object", properties: {
-              status: { type: "string", enum: ["confirmed", "mismatch"] },
-              matching_event: { type: "string" },
-              transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
-              block: { type: "integer" }, finalized_height: { type: "integer" },
-              verification_id: { type: "string", pattern: "^[0-9a-f]{64}$" }
-            }, required: ["status", "transaction", "block", "finalized_height", "verification_id"] }
-          }, required: ["type", "example"] }
+          output: { type: "object", properties: { type: { type: "string" }, example: { type: "object" } }, required: ["type"] }
         }, required: ["input"] }
     } }
   };
