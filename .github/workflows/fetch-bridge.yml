@@ -1,0 +1,28 @@
+name: Fetch bridge offline qualification
+on:
+  pull_request:
+    paths:
+      - 'fetch-bridge/**'
+      - '.github/workflows/fetch-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    defaults:
+      run:
+        working-directory: fetch-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest -v test_replies
+      - run: python -m py_compile main.py replies.py
+      - name: Require existing identity before initialization
+        run: |
+          unset AGENT_URI
+          if python main.py; then exit 1; fi
