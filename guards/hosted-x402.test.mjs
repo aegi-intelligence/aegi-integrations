@@ -31,12 +31,12 @@ const payment=()=>({guard:"payment",intent:command,policy:envelope("mandate",pol
 const execution=()=>({guard:"execution",intent:command,policy:envelope("mandate",policy)});
 const proofCheck=()=>{const e={...binding,source:"ledger",resultDigest:"sha256:"+"a".repeat(64)};return {guard:"proof",expected:envelope("expectation",e),evidence:envelope("receipt",{...e,status:"confirmed",final:true})}};
 const proof=()=>({x402Version:2,resource:{url:GUARD_URL},accepted:{network,scheme:"exact",asset,amount:"10000",payTo:address},payload:{authorization:{from:payer,to:address,nonce,value:"10000"}}});
-function fixture(t,{settleFails=false,enabled=true,bell=false,bellFails=false}={}){
+function fixture(t,{settleFails=false,enabled=true,bell=false,bellFails=false,verifyStatus=200,verifyResult={isValid:true}}={}){
  const db=new DatabaseSync(":memory:");const sql={exec(q,...args){if(q.startsWith("CREATE TABLE")){db.exec(q);return {toArray:()=>[]}}const st=db.prepare(q);const rows=st.all(...args);return {toArray:()=>rows,one:()=>rows[0]}}};
  const counts={verify:0,settle:0,rpc:0,bell:0};const notices=[],pending=[];const original=globalThis.fetch;
  globalThis.fetch=async(url,opts)=>{
   if(String(url).startsWith("https://api.telegram.org/")){counts.bell++;notices.push(JSON.parse(opts.body));if(bellFails)throw Error("synthetic delivery error");return Response.json({ok:true});}
-  if(String(url).endsWith("/verify")){counts.verify++;return Response.json({isValid:true});}
+  if(String(url).endsWith("/verify")){counts.verify++;return Response.json(verifyResult,{status:verifyStatus});}
   if(String(url).endsWith("/settle")){counts.settle++;return Response.json(settleFails?{success:false}:{success:true,network,transaction:tx});}
   const body=JSON.parse(opts.body);counts.rpc++;
   if(body.method==="eth_blockNumber")return Response.json({result:"0x10"});
@@ -129,4 +129,23 @@ test("valid direct batch issues terms then settles and recovers exactly once wit
  const result=await call(env,directBatch,p,direct);assert.equal(result.status,200);assert.equal((await result.json()).status,"PASS");
  const replay=await call(env,directBatch,p,direct);assert.equal(replay.status,200);assert.equal((await replay.json()).recovered,true);
  assert.equal(counts.verify,1);assert.equal(counts.settle,1);
+});
+
+for(const [httpStatus,reason] of [[200,"invalid_exact_evm_payload_authorization_valid_before"],[400,"invalid_exact_evm_payload_signature"],[402,"insufficient_funds"],[422,"invalid_payment_requirements"]])test("facilitator rejection "+httpStatus+" returns safe corrective challenge and never settles",async t=>{
+ const {env,counts,db}=fixture(t,{bell:true,verifyStatus:httpStatus,verifyResult:{isValid:false,invalidReason:reason,invalidMessage:"private-upstream-detail"}});
+ const p=proof();p.resource.url=direct.href;
+ const response=await call(env,directBatch,p,direct);assert.equal(response.status,402);
+ const body=await response.json();assert.equal(body.error,reason);assert.deepEqual(JSON.parse(atob(response.headers.get("PAYMENT-REQUIRED"))),body);
+ assert.equal(body.accepts[0].amount,"10000");assert.ok(!JSON.stringify(body).includes("private-upstream-detail"));
+ assert.equal(response.headers.get("PAYMENT-RESPONSE"),null);assert.deepEqual(counts,{verify:1,settle:0,rpc:0,bell:0});assert.equal(db.prepare("SELECT count(*) AS n FROM calls").get().n,0);
+});
+test("unknown facilitator reason and provider message never leak",async t=>{
+ const {env,counts}=fixture(t,{verifyResult:{isValid:false,invalidReason:"private-upstream-data",invalidMessage:"private-upstream-data"}});
+ const p=proof();p.resource.url=direct.href;const r=await call(env,directBatch,p,direct);
+ assert.equal(r.status,402);assert.equal((await r.json()).error,"Payment not accepted");assert.ok(!atob(r.headers.get("PAYMENT-REQUIRED")).includes("private-upstream-data"));assert.equal(counts.settle,0);
+});
+for(const [status,result] of [[400,{isValid:true}],[401,{isValid:false,invalidReason:"insufficient_funds"}],[429,{isValid:false,invalidReason:"insufficient_funds"}],[503,{isValid:false}],[200,{}]])test("unavailable or contradictory facilitator response "+status+" fails closed",async t=>{
+ const {env,counts,db}=fixture(t,{verifyStatus:status,verifyResult:result});const p=proof();p.resource.url=direct.href;
+ const r=await call(env,directBatch,p,direct);assert.equal(r.status,503);assert.equal(r.headers.get("PAYMENT-REQUIRED"),null);assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);
+ assert.deepEqual(counts,{verify:1,settle:0,rpc:0,bell:0});assert.equal(db.prepare("SELECT count(*) AS n FROM calls").get().n,0);
 });
