@@ -2,15 +2,18 @@
 const url="https://api.cdp.coinbase.com/platform/v2/x402/supported";
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const json=value=>encode(new TextEncoder().encode(JSON.stringify(value)));
-export async function supportedJwt(id,secret,now=Math.floor(Date.now()/1000)){
+export async function cdpJwt(id,secret,operation,now=Math.floor(Date.now()/1000)){
+  if(!["supported","verify","settle"].includes(operation))throw Error("unsupported operation");
+  const method=operation==="supported"?"GET":"POST";
   if(typeof id!=="string"||!id.trim()||typeof secret!=="string")throw Error("missing credentials");
   const raw=Uint8Array.from(atob(secret),c=>c.charCodeAt(0));
   if(raw.length!==64)throw Error("invalid Ed25519 credential format");
   const key=await crypto.subtle.importKey("jwk",{kty:"OKP",crv:"Ed25519",d:encode(raw.slice(0,32)),x:encode(raw.slice(32)),ext:false},{name:"Ed25519"},false,["sign"]);
   const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-  const message=json({alg:"EdDSA",typ:"JWT",kid:id,nonce})+"."+json({sub:id,iss:"cdp",iat:now,nbf:now,exp:now+120,uris:["GET api.cdp.coinbase.com/platform/v2/x402/supported"]});
+  const message=json({alg:"EdDSA",typ:"JWT",kid:id,nonce})+"."+json({sub:id,iss:"cdp",iat:now,nbf:now,exp:now+120,uris:[method+" api.cdp.coinbase.com/platform/v2/x402/"+operation]});
   return message+"."+encode(new Uint8Array(await crypto.subtle.sign("Ed25519",key,new TextEncoder().encode(message))));
 }
+export const supportedJwt=(id,secret,now)=>cdpJwt(id,secret,"supported",now);
 export async function cdpReadOnlyProbe(env,fetchImpl=(url,options)=>globalThis.fetch(url,options)){
   if(!env?.CDP_API_KEY_ID||!env?.CDP_API_KEY_SECRET)return {status:"credentials_missing"};
   let jwt;
