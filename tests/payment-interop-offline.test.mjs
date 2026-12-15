@@ -134,6 +134,7 @@ test("Bazaar output envelope is portable while examples and payment terms remain
     assert.equal(r.headers.get("payment-response"),null);
     const d=decode(r.headers.get("payment-required"));
     assert.deepEqual(d,await r.json());
+    assert.ok(d.resource.description.length <= 500, "CDP resource description limit");
     const b=d.extensions.bazaar;
     assert.deepEqual(b.schema.properties.output,{type:"object",properties:{type:{type:"string"},example:{type:"object"}},required:["type"]});
     assert.equal(b.info.output.type,"json");
