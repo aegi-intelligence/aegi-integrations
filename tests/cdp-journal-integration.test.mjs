@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {generateKeyPairSync,verify} from "node:crypto";
+import {DatabaseSync} from "node:sqlite";
+import {journalProvider,canonicalCdpResource,createCdpJournalTransport} from "../payments-lab/cdp-journal-adapter.mjs";
+const original=await readFile(new URL("../x402-worker.mjs",import.meta.url),"utf8");
+const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}').replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL("../guards/hosted-guard.mjs",import.meta.url).href)).replace('"./payments-lab/cdp-journal-adapter.mjs"',JSON.stringify(new URL("../payments-lab/cdp-journal-adapter.mjs",import.meta.url).href));
+const {AegiPaymentJournal,verifyTransfer}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {privateKey,publicKey}=generateKeyPairSync("ed25519");
+const jwk=privateKey.export({format:"jwk"});
+const secret=Buffer.concat([Buffer.from(jwk.d,"base64url"),Buffer.from(jwk.x,"base64url")]).toString("base64");
+const origin="https://aegi-integrations.malglaivecyril.workers.dev",preview="https://a1b2c3d4-aegi-integrations.malglaivecyril.workers.dev";
+const network="eip155:8453",asset="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",payTo="0x"+"1".repeat(40),payer="0x"+"2".repeat(40);
+const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:payTo,CDP_API_KEY_ID:"synthetic",CDP_API_KEY_SECRET:secret,AEGI_ENABLE_CDP_MAINNET:"1"};
+const reqs={network,asset,payTo,amount:"10000",scheme:"exact",maxTimeoutSeconds:60,extra:{name:"USD Coin",version:"2"}};
+const batch={records:[{id:"synthetic"}],requiredFields:["id"]};
+const hash=x=>"0x"+x.repeat(64);
+const proof=(path="/validate-json",nonce="3")=>({x402Version:2,accepted:reqs,resource:{url:origin+path},payload:{authorization:{from:payer,to:payTo,value:"10000",nonce:hash(nonce)},signature:"synthetic-authorization"},extensions:{bazaar:{untrusted:true}}});
+const base={network,path:"/validate-json",ingress:"http",requestUrl:origin+"/validate-json"};
+test("operator route policy supports both services, leaves PayAI default, and gates other ingress",()=>{
+ assert.equal(journalProvider({},base),"existing");
+ assert.equal(journalProvider(env,base),"cdp");
+ assert.equal(journalProvider(env,{...base,path:"/verify-transfer",requestUrl:origin+"/verify-transfer"}),"cdp");
+ assert.equal(journalProvider({...env,AEGI_CDP_ROUTES:"/verify-transfer"},base),"existing");
+ assert.equal(journalProvider(env,{...base,ingress:"internal"}),"existing");
+ assert.equal(journalProvider({...env,AEGI_ENABLE_CDP_INTERNAL:"1"},{...base,ingress:"internal"}),"cdp");
+ const guard={...base,path:"/guard-check",requestUrl:origin+"/guard-check"};
+ assert.equal(journalProvider(env,guard),"existing");
+ assert.equal(journalProvider({...env,AEGI_ENABLE_CDP_GUARDS:"1",AEGI_CDP_ROUTES:"/guard-check"},guard),"cdp");
+ assert.equal(journalProvider(env,{...base,requestUrl:"https://example.test/validate-json"}),"existing");
+ assert.equal(journalProvider({...env,AEGI_ENABLE_CDP_TESTNET:"1"},{...base,network:"eip155:84532",requestUrl:preview+"/validate-json"}),"cdp");
+ assert.equal(journalProvider({...env,AEGI_ENABLE_CDP_TESTNET:"1"},{...base,network:"eip155:84532"}),"existing");
+});
+test("canonical metadata is merchant-owned; internal transport never mislabeled as HTTP",()=>{
+ const challengeResource={description:"verification"};
+ assert.deepEqual(canonicalCdpResource({...base,challengeResource,proofResource:{url:origin+"/validate-json",description:"fake"}}),{url:origin+"/validate-json",description:"verification",mimeType:"application/json"});
+ assert.throws(()=>canonicalCdpResource({...base,challengeResource,proofResource:{url:"https://evil.test"}}));
+ const internal={...base,ingress:"internal",challengeResource};
+ assert.equal(canonicalCdpResource(internal),undefined);
+ assert.equal(canonicalCdpResource({...internal,proofResource:{url:"mcp://tool/validate_json_paid"}}).url,"mcp://tool/validate_json_paid");
+ assert.throws(()=>canonicalCdpResource({...internal,proofResource:{url:"mcp://tool/verify_usdc_transfer_paid"}}));
+ assert.equal(canonicalCdpResource({...internal,proofResource:{url:origin+"/a2a"}}).url,origin+"/a2a");
+});
+test("JWT operation binding, unchanged accepted terms and proof, canonical Bazaar and no fallback",async()=>{
+ const p=proof();const calls=[];
+ const t=createCdpJournalTransport(env,{network,path:base.path,requirements:reqs,canonicalResource:{url:origin+base.path},bazaar:{trusted:true}},async(url,o)=>{
+  calls.push(url);assert.equal(o.redirect,"manual");
+  const [h,b,s]=o.headers.Authorization.slice(7).split(".");
+  assert.ok(verify(null,Buffer.from(h+"."+b),publicKey,Buffer.from(s,"base64url")));
+  assert.deepEqual(JSON.parse(Buffer.from(b,"base64url")).uris,["POST api.cdp.coinbase.com"+new URL(url).pathname]);
+  const data=JSON.parse(o.body);assert.deepEqual(data.paymentPayload.payload,p.payload);assert.deepEqual(data.paymentPayload.accepted,p.accepted);assert.deepEqual(data.paymentPayload.extensions,{bazaar:{trusted:true}});
+  if(url.endsWith("/settle"))throw Error("uncertain");
+  return Response.json({isValid:true});
+ });
+ assert.equal((await t.verify(p)).isValid,true);
+ await assert.rejects(t.settle(p),/settlement_uncertain/);
+ assert.equal(calls.length,2);
+ await assert.rejects(t.verify({...p,accepted:{...p.accepted,amount:"1"}}),/terms mismatch/);
+ assert.equal(calls.length,2);
+});
+function journal(config){
+ const db=new DatabaseSync(":memory:");let syncs=0;
+ const sql={exec(q,...args){const stmt=db.prepare(q);const rows=/^\s*(SELECT|PRAGMA)/i.test(q)||/RETURNING/i.test(q)?stmt.all(...args):(stmt.run(...args),[]);return{toArray:()=>rows,one:()=>rows[0]};}};
+ const ctx={storage:{sql,async sync(){syncs++}}};
+ const j=new AegiPaymentJournal(ctx,config);
+ return {j,db,syncs:()=>syncs,env:{...config,AEGI_PAYMENT_JOURNAL:{getByName(n){assert.equal(n,network);return j;}}}};
+}
+const request=(p,body=batch,key,headers={})=>new Request(origin+"/validate-json",{method:"POST",headers:{"Content-Type":"application/json","PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(p)).toString("base64"),...(key?{"Idempotency-Key":key}:{}),...headers},body:JSON.stringify(body)});
+test("real journal persists provider before settle, same proof recovers; alternate key cannot resettle",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0,verifies=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify")){verifies++;return Response.json({isValid:true})}
+    settles++;const row=j.db.prepare("SELECT facilitator_provider,settlement FROM calls").get();
+    assert.equal(row.facilitator_provider,"cdp");assert.equal(row.settlement,null);assert.ok(j.syncs()>0);
+    return Response.json({success:true,network,transaction:hash("4")});
+   }
+   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+  };
+  const p=proof();
+  const first=await verifyTransfer(request(p),j.env);assert.equal(first.status,200);assert.ok(first.headers.get("PAYMENT-RESPONSE"));
+  const replay=await verifyTransfer(request(p),j.env);assert.equal(replay.status,200);assert.equal((await replay.json()).recovered,true);
+  const alt=await verifyTransfer(request(p,batch,"a".repeat(64)),j.env);assert.equal(alt.status,409);
+  assert.equal(settles,1);assert.equal(verifies,2);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("uncertain CDP settlement is not retried on replay even after disabling CDP",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0,payai=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("payai")){payai++;throw Error("must not switch")}
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    settles++;throw Error("timeout");
+   }
+   const method=JSON.parse(o.body).method;
+   if(method==="eth_blockNumber")return Response.json({result:"0x100"});
+   if(method==="eth_getBlockByNumber")return Response.json({result:{number:"0x100"}});
+   if(method==="eth_getLogs")return Response.json({result:[]});
+   throw Error("unexpected");
+  };
+  const p=proof();
+  assert.equal((await verifyTransfer(request(p),j.env)).status,503);
+  j.j.guardEnv={...env,AEGI_ENABLE_CDP_MAINNET:"0"};
+  const r=await verifyTransfer(request(p),j.env);assert.equal(r.status,409);assert.equal((await r.json()).status,"settlement_pending_review");
+  assert.equal(settles,1);assert.equal(payai,0);assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"cdp");
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("old journal rows migrate additively without losing receipt",()=>{
+ const db=new DatabaseSync(":memory:");
+ db.exec("CREATE TABLE calls (id TEXT PRIMARY KEY,input TEXT NOT NULL,verdict TEXT NOT NULL,authorization TEXT NOT NULL UNIQUE,pay_to TEXT NOT NULL,first_block TEXT NOT NULL,settlement TEXT);INSERT INTO calls VALUES ('old','[]','{}','nonce','pay','0x1','receipt')");
+ const sql={exec(q,...a){const s=db.prepare(q);const rows=/^\s*(PRAGMA|SELECT)/i.test(q)?s.all(...a):(s.run(...a),[]);return{toArray:()=>rows};}};
+ new AegiPaymentJournal({storage:{sql}},env);
+ const row=db.prepare("SELECT settlement,facilitator_provider FROM calls WHERE id='old'").get();assert.equal(row.settlement,"receipt");assert.equal(row.facilitator_provider,"existing");db.close();
+});
+test("caller cannot select internal ingress; unsigned discovery does not invoke journal",async()=>{
+ let ingress;
+ const e={...env,AEGI_PAYMENT_JOURNAL:{getByName(){return{fetch(r){ingress=r.headers.get("x-aegi-ingress");return Response.json({}, {status:402})}}}}};
+ await verifyTransfer(request(proof(),batch,undefined,{"x-aegi-ingress":"internal"}),e);assert.equal(ingress,"http");
+ const r=await verifyTransfer(new Request(origin+"/validate-json",{method:"POST",body:JSON.stringify(batch)}),{...env,AEGI_PAYMENT_JOURNAL:{getByName(){throw Error("must not invoke")}}});assert.equal(r.status,402);
+});
