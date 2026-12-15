@@ -126,3 +126,33 @@ test("operational valid POST is not marked as scanner discovery",async()=>{
  const r=await verifyTransfer(req("/validate-json","POST",{},JSON.stringify(batch)),env);
  assert.equal(r.status,402);assert.equal(r.headers.get("AEGI-Discovery-Only"),null);
 });
+
+
+test("Bazaar output envelope is portable while examples and payment terms remain complete", async()=>{
+  for(const path of ["/validate-json","/verify-transfer"]){
+    const r=await verifyTransfer(req(path,"POST",{"Content-Type":"application/json"},validBody(path)),env);
+    assert.equal(r.status,402);
+    assert.equal(r.headers.get("payment-response"),null);
+    const d=decode(r.headers.get("payment-required"));
+    assert.deepEqual(d,await r.json());
+    assert.ok(d.resource.description.length <= 500, "CDP resource description limit");
+    const b=d.extensions.bazaar;
+    assert.deepEqual(b.schema.properties.output,{type:"object",properties:{type:{type:"string"},example:{type:"object"}},required:["type"]});
+    assert.equal(b.info.output.type,"json");
+    assert.match(b.info.output.example.verification_id,/^[0-9a-f]{64}$/);
+    assert.equal(b.info.input.method,"POST");
+    assert.equal(b.info.input.bodyType,"json");
+    assert.equal(d.accepts[0].amount,"10000");
+    assert.equal(d.accepts[0].network,"eip155:8453");
+    assert.equal(d.accepts[0].payTo,recipient);
+    if(path==="/validate-json"){
+      assert.equal(b.info.output.example.status,"PASS");
+      assert.deepEqual(b.info.output.example.issues,[]);
+      assert.deepEqual(b.schema.properties.input.properties.body.required,["records","requiredFields"]);
+      assert.equal(b.schema.properties.input.properties.body.properties.records.maxItems,10);
+    }else{
+      assert.equal(b.info.output.example.status,"confirmed");
+      assert.deepEqual(b.schema.properties.input.properties.body.required,["transaction","recipient","amount"]);
+    }
+  }
+});
