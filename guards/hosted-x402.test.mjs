@@ -102,3 +102,31 @@ test("BELL failure does not alter payment result or cause another charge",async 
 test("uncertain settlement never triggers BELL",async t=>{
  const {env,counts,pending}=fixture(t,{bell:true,settleFails:true});assert.equal((await call(env,payment(),proof())).status,409);await Promise.all(pending);assert.equal(counts.bell,0);
 });
+
+const direct=new URL("/validate-json",GUARD_URL);
+const directBatch={records:[{id:"synthetic"}],requiredFields:["id"]};
+test("invalid direct input never invokes verification, settlement or journal reservation",async t=>{
+ const {env,counts,db}=fixture(t,{bell:true});
+ const p=proof();p.resource.url=direct.href;
+ for(const [body,signature,key,code] of [
+   [{},null,null,"records_array_required"],
+   [{records:[{id:"x"}]},p,null,"required_fields_array_required"],
+   [{...directBatch,strictMode:false},p,null,"unsupported_top_level_field"],
+   [{},null,"a".repeat(64),"records_array_required"]
+ ]){
+   const r=await call(env,body,signature,direct,key);assert.equal(r.status,400);
+   assert.equal(r.headers.get("PAYMENT-REQUIRED"),null);assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);
+   assert.equal((await r.json()).input_error,code);
+ }
+ assert.deepEqual(counts,{verify:0,settle:0,rpc:0,bell:0});
+ assert.equal(db.prepare("SELECT count(*) AS n FROM calls").get().n,0);
+});
+test("valid direct batch issues terms then settles and recovers exactly once with unchanged price",async t=>{
+ const {env,counts}=fixture(t);const p=proof();p.resource.url=direct.href;
+ const challenge=await call(env,directBatch,null,direct);assert.equal(challenge.status,402);
+ assert.equal(JSON.parse(atob(challenge.headers.get("PAYMENT-REQUIRED"))).accepts[0].amount,"10000");
+ assert.equal(counts.verify,0);assert.equal(counts.settle,0);
+ const result=await call(env,directBatch,p,direct);assert.equal(result.status,200);assert.equal((await result.json()).status,"PASS");
+ const replay=await call(env,directBatch,p,direct);assert.equal(replay.status,200);assert.equal((await replay.json()).recovered,true);
+ assert.equal(counts.verify,1);assert.equal(counts.settle,1);
+});
