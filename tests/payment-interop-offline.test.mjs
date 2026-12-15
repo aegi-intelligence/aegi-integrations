@@ -14,6 +14,8 @@ const recipient = "0x" + "1".repeat(40);
 const env = {AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:recipient,
   AEGI_PAYMENT_JOURNAL:{getByName(){throw new Error("unexpected journal invocation")}}};
 const req = (path, method, headers = {}, body) => new Request(base+path,{method,headers,...(body===undefined?{}:{body})});
+const batch={records:[{id:"synthetic"}],requiredFields:["id"]};
+const validBody=path=>path==="/validate-json"?JSON.stringify(batch):"{}";
 const decode = value => JSON.parse(Buffer.from(value,"base64").toString("utf8"));
 function cors(response) {
   assert.equal(response.headers.get("access-control-allow-origin"),"*");
@@ -31,7 +33,7 @@ for (const path of ["/validate-json","/verify-transfer"]) {
     assert.equal(r.headers.get("payment-required"),null);
   });
   test(path + " V2 unsigned challenge matches the body and price",async()=>{
-    const r=await verifyTransfer(req(path,"POST",{"Content-Type":"application/json","Origin":"https://example.test"},"{}"),env);
+    const r=await verifyTransfer(req(path,"POST",{"Content-Type":"application/json","Origin":"https://example.test"},validBody(path)),env);
     assert.equal(r.status,402);cors(r);
     const decoded=decode(r.headers.get("payment-required"));
     assert.deepEqual(decoded,await r.json());
@@ -43,7 +45,7 @@ for (const path of ["/validate-json","/verify-transfer"]) {
     assert.equal(decoded.accepts[0].payTo,recipient);
   });
   test(path + " legacy header is diagnostic, not accepted as a V2 proof",async()=>{
-    const r=await verifyTransfer(req(path,"POST",{"X-PAYMENT":"synthetic-not-a-signature"},"{}"),env);
+    const r=await verifyTransfer(req(path,"POST",{"X-PAYMENT":"synthetic-not-a-signature"},validBody(path)),env);
     assert.equal(r.status,402);
     assert.equal(decode(r.headers.get("payment-required")).x402Version,2);
   });
@@ -51,7 +53,7 @@ for (const path of ["/validate-json","/verify-transfer"]) {
     let calls=0;
     const mock={...env,AEGI_PAYMENT_JOURNAL:{getByName(network){assert.equal(network,"eip155:8453");return {fetch(request){calls++;assert.equal(request.headers.get("payment-signature"),"synthetic-proof");
       return Response.json({status:"SIMULATED"},{headers:{"PAYMENT-RESPONSE":"synthetic-receipt","Cache-Control":"no-store"}});}}}}};
-    const r=await verifyTransfer(req(path,"POST",{"PAYMENT-SIGNATURE":"synthetic-proof"},"{}"),mock);
+    const r=await verifyTransfer(req(path,"POST",{"PAYMENT-SIGNATURE":"synthetic-proof"},validBody(path)),mock);
     assert.equal(calls,1);assert.equal(r.status,200);cors(r);
     assert.equal(r.headers.get("payment-response"),"synthetic-receipt");
     assert.equal((await r.json()).status,"SIMULATED");
@@ -59,7 +61,7 @@ for (const path of ["/validate-json","/verify-transfer"]) {
 }
 test("signed GET discovery never invokes the journal",async()=>{
   const r=await verifyTransfer(req("/validate-json","GET",{"PAYMENT-SIGNATURE":"synthetic-proof"}),env);
-  assert.equal(r.status,402);cors(r);
+  assert.equal(r.status,402);cors(r);assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
 });
 test("missing recipient is fail-closed and browser-readable",async()=>{
   const r=await verifyTransfer(req("/validate-json","POST",{},"{}"),{});
@@ -81,9 +83,46 @@ test("HTTP client cannot control attempt ID; MCP internal ID is retained",async(
  const mock={...env,AEGI_PAYMENT_JOURNAL:{getByName(){return {fetch(request){
   ids.push(request.headers.get("x-aegi-attempt-id"));return Response.json({}, {status:402});
  }}}}};
- const input=()=>req("/validate-json","POST",{"PAYMENT-SIGNATURE":"synthetic-proof","x-aegi-attempt-id":"spoof"},"{}");
+ const input=()=>req("/validate-json","POST",{"PAYMENT-SIGNATURE":"synthetic-proof","x-aegi-attempt-id":"spoof"},JSON.stringify(batch));
  await verifyTransfer(input(),mock);
  const internal="12345678-1234-4234-8234-123456789abc";
  await verifyTransfer(input(),mock,internal);
  assert.notEqual(ids[0],"spoof");assert.equal(ids[1],internal);
+});
+
+// Invalid purchase inputs must not get a payment challenge. GET discovery remains intact.
+for(const [label,body,code,status] of [
+ ["empty batch",JSON.stringify({records:[],requiredFields:["id"]}),"records_count_out_of_range",400],
+ ["unsupported options",JSON.stringify({...batch,strictMode:false}),"unsupported_top_level_field",400],
+ ["missing requiredFields",JSON.stringify({records:batch.records}),"required_fields_array_required",400],
+ ["malformed JSON","{","invalid_json",400],
+ ["non-object","null","expected_object",400],
+ ["duplicate names",JSON.stringify({...batch,requiredFields:["id","id"]}),"duplicate_required_field_name",400],
+ ["too many records",JSON.stringify({...batch,records:Array(11).fill({id:"x"})}),"records_count_out_of_range",400],
+ ["oversized body",JSON.stringify({...batch,records:[{id:"x".repeat(4096)}]}),"body_too_large",413]
+])test("unsigned direct POST rejects "+label+" without payment terms",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{"Content-Type":"application/json"},body),env);
+ assert.equal(r.status,status);cors(r);assert.equal(r.headers.get("payment-required"),null);assert.equal(r.headers.get("payment-response"),null);
+ const data=await r.json();assert.equal(data.input_error,code);assert.equal(data.payment_authorized,false);assert.equal(data.execution_authorized,false);assert.deepEqual(data.example.requiredFields,["id","amount"]);
+});
+test("unsigned direct POST with malformed recovery key is rejected",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{"Idempotency-Key":"invalid"},JSON.stringify(batch)),env);
+ assert.equal(r.status,400);assert.equal(r.headers.get("payment-required"),null);
+ assert.equal((await r.json()).input_error,"invalid_idempotency_key");
+});
+test("a valid batch with missing record fields remains eligible for a paid FAIL verdict",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{},JSON.stringify({records:[{}],requiredFields:["id"]})),env);
+ assert.equal(r.status,402);assert.equal(decode(r.headers.get("payment-required")).accepts[0].amount,"10000");
+});
+
+for(const [label,body] of [["bodyless",undefined],["empty string",""],["empty JSON","{}"]])test("unsigned "+label+" POST preserves scanner discovery, not purchase",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{"Content-Type":"application/json"},body),env);
+ assert.equal(r.status,402);cors(r);assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
+ assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);const terms=decode(r.headers.get("PAYMENT-REQUIRED"));
+ assert.match(terms.error,/Discovery only/);assert.equal(terms.accepts[0].amount,"10000");
+ assert.deepEqual(terms,await r.json());
+});
+test("operational valid POST is not marked as scanner discovery",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{},JSON.stringify(batch)),env);
+ assert.equal(r.status,402);assert.equal(r.headers.get("AEGI-Discovery-Only"),null);
 });
