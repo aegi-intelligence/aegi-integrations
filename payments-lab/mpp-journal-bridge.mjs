@@ -38,6 +38,20 @@ export async function nativeMppBridge(request,{enabled,recipient,secretKey,journ
      (request.headers.has('Authorization')&&!/^Payment\s/i.test(request.headers.get('Authorization')))||
      (request.headers.get('Authorization')??'').length>8192)return json(400,{error:'Native MPP only'});
   const key=request.headers.get('Idempotency-Key')??'';
+  // Unsigned registry probes may omit headers and body. Issue an SDK-generated
+  // discovery-only challenge bound to a throwaway private key and synthetic input.
+  // Never disclose the key or route a probe to the actual payment journal.
+  if(network==='eip155:8453'&&!request.headers.has('Idempotency-Key')&&!request.headers.has('Authorization')){
+    const probeKey=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+    const probe=new Request(request.url,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':probeKey},
+      body:JSON.stringify({records:[{id:'discovery-only'}],requiredFields:['id']})});
+    const result=await nativeMppBridge(probe,{enabled,recipient,secretKey,network,journal:{fetch:async()=>{throw Error('Discovery cannot settle')}}});
+    if(result.status!==402||!/^Payment\s/i.test(result.headers.get('WWW-Authenticate')??'')||result.headers.has('Payment-Receipt'))
+      return json(503,{error:'MPP discovery unavailable'});
+    const headers=new Headers(result.headers);
+    headers.set('AEGI-Discovery-Only','1');
+    return new Response(result.body,{status:402,headers});
+  }
   if(!idempotency.test(key))return json(400,{error:'Private random 32-byte Idempotency-Key required'});
   let raw;
   try{raw=await boundedBody(request);}catch{return json(400,{error:'Invalid JSON or body size'});}
