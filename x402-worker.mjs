@@ -45,10 +45,14 @@ const directPath = "/validate-json";
 // Testnet CDP is restricted to an exact Cloudflare preview hostname. No production
 // metadata is attributed to a testnet purchase. Internal MCP/A2A routes are excluded.
 function cdpPreviewResource(payment,request,env){
+  const path=new URL(request.url).pathname;
+  if(![directPath,"/verify-transfer",GUARD_PATH].includes(path))return undefined;
+  if(path===GUARD_PATH&&env?.AEGI_ENABLE_CDP_GUARDS!=="1")return undefined;
+  if(!(env?.AEGI_CDP_ROUTES??"/validate-json,/verify-transfer").split(",").map(x=>x.trim()).includes(path))return undefined;
   if(payment.network!=="eip155:84532"||env?.AEGI_ENABLE_CDP_TESTNET!=="1"||request.headers.get("x-aegi-ingress")!=="http")return undefined;
   const u=new URL(request.url);
   if(u.protocol!=="https:"||! /^[a-z0-9-]+-aegi-integrations\.malglaivecyril\.workers\.dev$/.test(u.hostname)||u.port)return undefined;
-  return u.origin+directPath;
+  return u.origin+path;
 }
 function guardResource(payment,request) {
   return payment.network==="eip155:8453"?GUARD_URL:new URL(GUARD_PATH,request.url).href;
@@ -184,11 +188,11 @@ export const transferVerification = {
   execution_authorized:false,
   next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
 };
-function paymentChallenge(payment) {
+function paymentChallenge(payment,resourceUrl=transferVerification.url) {
   const {description, input_schema: bodySchema} = transferVerification;
   const details = {
     x402Version: 2, error: "Payment required",
-    resource: { url: transferVerification.url,
+    resource: { url: resourceUrl,
       description, mimeType: "application/json", serviceName: "AEGI Intelligence",
       tags: transferVerification.tags },
     accepts: [paymentRequirements(payment)],
@@ -359,7 +363,7 @@ async function verifyTransferInner(request, env) {
     return reply(503, { error: "Payment recipient unavailable" });
   }
   // GET is discovery only: never forward credentials or execute a paid operation.
-  const resourceUrl=direct?cdpPreviewResource(payment,request,env):undefined;
+  const resourceUrl=cdpPreviewResource(payment,request,env);
   if (direct && request.method === "GET") return directChallenge(payment,true,resourceUrl);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
@@ -376,7 +380,7 @@ async function verifyTransferInner(request, env) {
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
       audit(request,"payment_input_preflight_passed");
     }
-    return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment);
+    return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment,resourceUrl);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -456,8 +460,8 @@ export class AegiPaymentJournal extends DurableObject {
     const path=new URL(request.url).pathname;
     const direct = path===directPath, guard=path===GUARD_PATH;
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
-    const resourceUrl=direct?cdpPreviewResource(this.payment,request,this.guardEnv):undefined;
-    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment);
+    const resourceUrl=cdpPreviewResource(this.payment,request,this.guardEnv);
+    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment,resourceUrl);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -538,12 +542,15 @@ export class AegiPaymentJournal extends DurableObject {
     let provider="existing", transport;
     // Default remains PayAI in production. No client header can enable CDP:
     // the outer wrapper overwrites ingress, and both flags are operator-only.
-    if(direct&&request.headers.get("x-aegi-ingress")==="http"&&((network==="eip155:8453"&&this.guardEnv.AEGI_ENABLE_CDP_MAINNET==="1")||(network==="eip155:84532"&&resourceUrl))){
-      const {createCdpJournalTransport}=await import("./payments-lab/cdp-journal-adapter.mjs");
-      const terms=await challenge().json();
-      // Canonical discovery information is taken from our own challenge, not the buyer.
-      transport=createCdpJournalTransport(this.guardEnv,{network,requirements,canonicalResource:terms.resource,bazaar:terms.extensions?.bazaar});
-      provider="cdp";
+    if(this.guardEnv.AEGI_ENABLE_CDP_MAINNET==="1"||this.guardEnv.AEGI_ENABLE_CDP_TESTNET==="1"){
+      const {journalProvider,canonicalCdpResource,createCdpJournalTransport}=await import("./payments-lab/cdp-journal-adapter.mjs");
+      const ingress=request.headers.get("x-aegi-ingress");
+      provider=journalProvider(this.guardEnv,{network,path,ingress,requestUrl:request.url});
+      if(provider==="cdp"){
+        const terms=await challenge().json();
+        const canonicalResource=canonicalCdpResource({network,path,ingress,requestUrl:request.url,proofResource:proof.resource,challengeResource:terms.resource});
+        transport=createCdpJournalTransport(this.guardEnv,{network,path,requirements,canonicalResource,bazaar:network==="eip155:8453"&&ingress==="http"?terms.extensions?.bazaar:undefined});
+      }
     }
     audit(request, "facilitator_verify_started",{facilitator_provider:provider});
     let verified;
