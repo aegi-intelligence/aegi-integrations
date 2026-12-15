@@ -67,6 +67,23 @@ async function readBounded(req,limit=65536){
  const bytes=new Uint8Array(length);let off=0;for(const chunk of chunks){bytes.set(chunk,off);off+=chunk.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
+// Owner-only notification, separate from payment and delivery. A conditional
+// R2 reservation is written before sending: at most one send attempt per
+// order, even under concurrent webhook retries. Ambiguous sends are not retried.
+const bellConfig=e=>e.DELIVERY_MODE==="live"&&e.BELL_ENABLED_LIVE==="1"&&/^[0-9]+:[A-Za-z0-9_-]+$/.test(e.TELEGRAM_BOT_TOKEN??"")&&/^[1-9][0-9]{0,20}$/.test(e.TELEGRAM_CHAT_ID??"");
+async function saleBell(order,e,callFetch){
+ if(!bellConfig(e))return;
+ let outcome="reservation_failed";
+ try{
+  const reserved=await e.ORDERS.put("bell/stripe/"+order.session_hash+".json",JSON.stringify({offer:order.offer,amount_total:order.amount_total,currency:order.currency}),{onlyIf:new Headers({"If-None-Match":"*"}),httpMetadata:{contentType:"application/json"}});
+  if(!reserved)return;
+  outcome="delivery_failed";
+  const dollars=(order.amount_total/100).toFixed(2);
+  const response=await callFetch("https://api.telegram.org/bot"+e.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:e.TELEGRAM_CHAT_ID,text:"AEGI BELL — Vente Stripe confirmée\n"+dollars+" USD — Workflow Guard\nPaiement vérifié et commande enregistrée.",protect_content:true,allow_paid_broadcast:false}),signal:AbortSignal.timeout(3000)});
+  if(response.ok&&(await response.json()).ok===true)outcome="telegram_accepted";
+ }catch{/* Never log URL, token, chat ID, customer information or exception. */}
+ console.log(JSON.stringify({event:"aegi_bell",channel:"stripe",outcome}));
+}
 export function createHandler(callFetch=fetch,clock=Date.now){
  async function stripe(path,e){
   const stage=path.includes("/line_items")?"stripe_items":"stripe_session";
@@ -99,7 +116,7 @@ export function createHandler(callFetch=fetch,clock=Date.now){
   const live={...bindings,DELIVERY_MODE:"live",STRIPE_READ_KEY:bindings.STRIPE_READ_KEY_LIVE,STRIPE_WEBHOOK_SECRET:bindings.STRIPE_WEBHOOK_SECRET_LIVE,STRIPE_LINK_ID:bindings.STRIPE_LINK_ID_LIVE,STRIPE_PRICE_ID:bindings.STRIPE_PRICE_ID_LIVE,RECOVERY_ENABLED:bindings.RECOVERY_ENABLED_LIVE,RECOVERY_OPERATOR_KEY:bindings.RECOVERY_OPERATOR_KEY_LIVE,RECOVERY_TOKEN_KEY:bindings.RECOVERY_TOKEN_KEY_LIVE};
   const e=bindings.DELIVERY_MODE==="live"?live:bindings;
   const u=new URL(req.url);
-  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live)),recovery_enabled:Boolean(validConfig(e)&&recoveryConfig(e))});
+  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live)),recovery_enabled:Boolean(validConfig(e)&&recoveryConfig(e)),bell_enabled:Boolean(validConfig(e)&&bellConfig(e))});
   if(!validConfig(e))return json(503,{error:"delivery unavailable"});
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
@@ -113,7 +130,7 @@ export function createHandler(callFetch=fetch,clock=Date.now){
    // Thin notifications carry only a resource reference. Never fetch a URL supplied by an event.
    const id=thin?event.related_object?.id:s?.id;
    if(typeof id!=="string"||!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return json(400,{error:"invalid session reference"});
-   try{const order=await qualify(id,e,thin);if(!order)return json(409,{error:"order qualification failed"});if(order.ignored)return json(200,{received:true});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
+   try{const order=await qualify(id,e,thin);if(!order)return json(409,{error:"order qualification failed"});if(order.ignored)return json(200,{received:true});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);await saleBell(order,e,callFetch);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
   }
   if(u.pathname==="/operator/recovery"&&req.method==="POST"){
    if(!recoveryConfig(e))return json(404,{error:"not found"});
