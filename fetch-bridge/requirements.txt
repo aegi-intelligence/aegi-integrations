@@ -1,0 +1,3 @@
+# Candidate version from the existing Agentverse onboarding script; qualify before activation.
+agentverse-sdk[a2a]==0.2.1
+uvicorn
