@@ -42,6 +42,14 @@ export function x402Manifest(request, env) {
 }
 
 const directPath = "/validate-json";
+// Testnet CDP is restricted to an exact Cloudflare preview hostname. No production
+// metadata is attributed to a testnet purchase. Internal MCP/A2A routes are excluded.
+function cdpPreviewResource(payment,request,env){
+  if(payment.network!=="eip155:84532"||env?.AEGI_ENABLE_CDP_TESTNET!=="1"||request.headers.get("x-aegi-ingress")!=="http")return undefined;
+  const u=new URL(request.url);
+  if(u.protocol!=="https:"||! /^[a-z0-9-]+-aegi-integrations\.malglaivecyril\.workers\.dev$/.test(u.hostname)||u.port)return undefined;
+  return u.origin+directPath;
+}
 function guardResource(payment,request) {
   return payment.network==="eip155:8453"?GUARD_URL:new URL(GUARD_PATH,request.url).href;
 }
@@ -126,8 +134,8 @@ async function digestText(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))),
     b=>b.toString(16).padStart(2,"0")).join("");
 }
-function directChallenge(payment,discoveryOnly=false) {
-  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":"Payment required",resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
+function directChallenge(payment,discoveryOnly=false,resourceUrl=directUrl) {
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":"Payment required",resource:{url:resourceUrl,description:directDescription,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],extensions:{bazaar:{
       info:{input:{type:"http",method:"POST",bodyType:"json",body:directExample},
         output:{type:"json",example:{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}}},
@@ -320,6 +328,7 @@ export async function verifyTransfer(request, env, internalAttemptId) {
   if (request.method === "OPTIONS") return paymentPreflight(request);
   const headers = new Headers(request.headers);
   headers.set("x-aegi-attempt-id", internalAttemptId ?? crypto.randomUUID());
+  headers.set("x-aegi-ingress",internalAttemptId?"internal":"http");
   const tracked = new Request(request, { headers });
   const signed = Boolean(tracked.headers.get("PAYMENT-SIGNATURE"));
   // Header presence is a diagnostic only, never proof or authorization.
@@ -350,7 +359,8 @@ async function verifyTransferInner(request, env) {
     return reply(503, { error: "Payment recipient unavailable" });
   }
   // GET is discovery only: never forward credentials or execute a paid operation.
-  if (direct && request.method === "GET") return directChallenge(payment,true);
+  const resourceUrl=direct?cdpPreviewResource(payment,request,env):undefined;
+  if (direct && request.method === "GET") return directChallenge(payment,true,resourceUrl);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
@@ -362,11 +372,11 @@ async function verifyTransferInner(request, env) {
       // return metadata only, not a validated purchase; signed retries
       // always require a real batch and never inherit this exception.
       const parsed=await readDirectInput(request,true);
-      if(parsed.discovery)return directChallenge(payment,true);
+      if(parsed.discovery)return directChallenge(payment,true,resourceUrl);
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
       audit(request,"payment_input_preflight_passed");
     }
-    return guard?guardChallenge(payment,request):direct?directChallenge(payment):paymentChallenge(payment);
+    return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -400,8 +410,10 @@ export class AegiPaymentJournal extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS calls (
       id TEXT PRIMARY KEY, input TEXT NOT NULL, verdict TEXT NOT NULL,
-      authorization TEXT NOT NULL UNIQUE, pay_to TEXT NOT NULL, first_block TEXT NOT NULL, settlement TEXT
+      authorization TEXT NOT NULL UNIQUE, pay_to TEXT NOT NULL, first_block TEXT NOT NULL, settlement TEXT, facilitator_provider TEXT NOT NULL DEFAULT 'existing'
     )`);
+    // Additive migration: preserve every existing authorization, verdict and receipt.
+    if(!this.sql.exec("PRAGMA table_info(calls)").toArray().some(c=>c.name==="facilitator_provider"))this.sql.exec("ALTER TABLE calls ADD COLUMN facilitator_provider TEXT NOT NULL DEFAULT 'existing'");
   }
 
   async recover(row) {
@@ -444,7 +456,8 @@ export class AegiPaymentJournal extends DurableObject {
     const path=new URL(request.url).pathname;
     const direct = path===directPath, guard=path===GUARD_PATH;
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
-    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment):paymentChallenge(this.payment);
+    const resourceUrl=direct?cdpPreviewResource(this.payment,request,this.guardEnv):undefined;
+    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -522,9 +535,19 @@ export class AegiPaymentJournal extends DurableObject {
     const guardResult=guard?await evaluateHostedGuard(body,this.guardEnv):null;
     if(guard&&(!guardResult||!["PASS","FAIL"].includes(guardResult.status))){audit(request,"guard_input_unavailable");return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});}
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
-    audit(request, "facilitator_verify_started");
+    let provider="existing", transport;
+    // Default remains PayAI in production. No client header can enable CDP:
+    // the outer wrapper overwrites ingress, and both flags are operator-only.
+    if(direct&&request.headers.get("x-aegi-ingress")==="http"&&((network==="eip155:8453"&&this.guardEnv.AEGI_ENABLE_CDP_MAINNET==="1")||(network==="eip155:84532"&&resourceUrl))){
+      const {createCdpJournalTransport}=await import("./payments-lab/cdp-journal-adapter.mjs");
+      const terms=await challenge().json();
+      // Canonical discovery information is taken from our own challenge, not the buyer.
+      transport=createCdpJournalTransport(this.guardEnv,{network,requirements,canonicalResource:terms.resource,bazaar:terms.extensions?.bazaar});
+      provider="cdp";
+    }
+    audit(request, "facilitator_verify_started",{facilitator_provider:provider});
     let verified;
-    try { verified = await post(facilitator + "/verify", payment); }
+    try { verified = transport?await transport.verify(proof):await post(facilitator + "/verify", payment); }
     catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
     if (verified.isValid !== true) {
       audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
@@ -547,22 +570,22 @@ export class AegiPaymentJournal extends DurableObject {
       result={...fresh,evaluated_at_ms:checkedAtMs};
     }
     const reserved = this.sql.exec(
-      "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
-      id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock,
+      "INSERT OR IGNORE INTO calls (id, input, verdict, authorization, pay_to, first_block, facilitator_provider) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      id, serialized, JSON.stringify(result), paymentId, payTo.toLowerCase(), firstBlock, provider,
     ).toArray();
     if (!reserved.length) { audit(request, "payment_conflict", { reason: "authorization_or_key_already_reserved" }); return reply(409, { status: "request_already_in_progress" }); }
 
     // Commit the reservation before requesting an irreversible settlement.
     await this.ctx.storage.sync();
-    audit(request, "settlement_started");
+    audit(request, "settlement_started",{facilitator_provider:provider});
     let settled;
-    try { settled = await post(facilitator + "/settle", payment); }
+    try { settled = transport?await transport.settle(proof):await post(facilitator + "/settle", payment); }
     catch (error) { audit(request, "settlement_failed", { reason: "facilitator_response_unavailable", uncertain: true }); throw error; }
     if (settled.success !== true || settled.network !== network || !hash.test(settled.transaction ?? "")) {
       audit(request, "settlement_failed", { reason: "settlement_unconfirmed", uncertain: true });
       return reply(409, { status: "settlement_pending_review" });
     }
-    audit(request, "settlement_reported_success", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
+    audit(request, "settlement_reported_success", { network, amount_base_units: requirements.amount, transaction: settled.transaction, facilitator_provider:provider });
     const header = encode(settled);
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
     await this.ctx.storage.sync();
