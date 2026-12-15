@@ -45,9 +45,9 @@ const directPath = "/validate-json";
 function guardResource(payment,request) {
   return payment.network==="eip155:8453"?GUARD_URL:new URL(GUARD_PATH,request.url).href;
 }
-function guardChallenge(payment,request) {
+function guardChallenge(payment,request,error="Payment required") {
   const description=payment.network==="eip155:8453"?GUARD_DESCRIPTION:"TESTNET ONLY: synthetic advisory Guard check; 0.001 test USDC. No real USDC payment or execution authority.";
-  const details={x402Version:2,error:"Payment required",resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
+  const details={x402Version:2,error,resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
@@ -126,8 +126,8 @@ async function digestText(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))),
     b=>b.toString(16).padStart(2,"0")).join("");
 }
-function directChallenge(payment,discoveryOnly=false) {
-  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":"Payment required",resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
+function directChallenge(payment,discoveryOnly=false,error="Payment required") {
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":error,resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],extensions:{bazaar:{
       info:{input:{type:"http",method:"POST",bodyType:"json",body:directExample},
         output:{type:"json",example:{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}}},
@@ -176,10 +176,10 @@ export const transferVerification = {
   execution_authorized:false,
   next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
 };
-function paymentChallenge(payment) {
+function paymentChallenge(payment,error="Payment required") {
   const {description, input_schema: bodySchema} = transferVerification;
   const details = {
-    x402Version: 2, error: "Payment required",
+    x402Version: 2, error,
     resource: { url: transferVerification.url,
       description, mimeType: "application/json", serviceName: "AEGI Intelligence",
       tags: transferVerification.tags },
@@ -216,8 +216,27 @@ function paymentChallenge(payment) {
 
 // Never persist the facilitator message: it may contain a full signed authorization.
 export function safeFacilitatorReason(reason) {
-  const allowed = new Set(["invalid_exact_evm_insufficient_balance", "insufficient_funds", "invalid_signature", "invalid_payload", "invalid_x402_version", "invalid_exact_evm_signature", "invalid_exact_evm_nonce", "invalid_exact_evm_valid_before", "invalid_exact_evm_valid_after"]);
+  const allowed = new Set(["invalid_exact_evm_insufficient_balance", "insufficient_funds", "invalid_signature", "invalid_payload", "invalid_x402_version", "invalid_exact_evm_signature", "invalid_exact_evm_nonce", "invalid_exact_evm_valid_before", "invalid_exact_evm_valid_after",
+    "invalid_exact_evm_payload_authorization_valid_after","invalid_exact_evm_payload_authorization_valid_before",
+    "invalid_exact_evm_payload_authorization_value_mismatch","invalid_exact_evm_payload_signature",
+    "invalid_exact_evm_payload_recipient_mismatch","invalid_exact_evm_payload",
+    "invalid_network","invalid_payment_requirements","invalid_scheme","unsupported_scheme",
+    "invalid_transaction_state","unexpected_verify_error","invalid_exact_evm_transaction_simulation_failed"]);
   return allowed.has(reason) ? reason : "unknown_or_unclassified";
+}
+
+// PayAI may return an explicit x402 rejection on a non-2xx response.
+ // Only documented rejection shapes on bounded client-error statuses are
+ // actionable. Authentication, rate limiting, outages and malformed responses
+ // remain unavailable. A non-2xx response can NEVER authorize settlement.
+async function verifyPayment(url,body) {
+  const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+  const result=await response.json();
+  if(response.ok&&result?.isValid===true)return {isValid:true,http_status:response.status};
+  if((response.ok||[400,402,422].includes(response.status))&&result?.isValid===false)
+    return {isValid:false,http_status:response.status,reason:safeFacilitatorReason(result.invalidReason)};
+  throw Error("Facilitator verification unavailable");
 }
 
 async function post(url, body) {
@@ -444,7 +463,7 @@ export class AegiPaymentJournal extends DurableObject {
     const path=new URL(request.url).pathname;
     const direct = path===directPath, guard=path===GUARD_PATH;
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
-    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment):paymentChallenge(this.payment);
+    const challenge = (error="Payment required") => guard?guardChallenge(this.payment,request,error):direct?directChallenge(this.payment,false,error):paymentChallenge(this.payment,error);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -524,11 +543,12 @@ export class AegiPaymentJournal extends DurableObject {
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
     audit(request, "facilitator_verify_started");
     let verified;
-    try { verified = await post(facilitator + "/verify", payment); }
+    try { verified = await verifyPayment(facilitator + "/verify", payment); }
     catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
     if (verified.isValid !== true) {
-      audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
-      return challenge();
+      audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: verified.reason, facilitator_http_status: verified.http_status });
+      // Never send provider free text, credentials, payer data, or a new charge.
+      return challenge(verified.reason==="unknown_or_unclassified"?"Payment not accepted":verified.reason);
     }
     audit(request, "payment_verified", { network });
     let result;
