@@ -239,16 +239,35 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
   return result;
 }
 
-async function verdict([transaction, recipient, amount]) {
+// Read-only evidence RPC: bounded failover by complete snapshot, never by
+// combining receipts/finality from different providers. No payment retry.
+const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com"];
+async function optimismRead(url,method,params,signal){
+  let r;
+  try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"error",signal}); }
+  catch { throw new Error("optimism_rpc_transport"); }
+  if(!r.ok)throw new Error(r.status===429?"optimism_rpc_rate_limited":"optimism_rpc_http");
+  let d;try{d=await r.json()}catch{throw new Error("optimism_rpc_invalid_response")}
+  if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
+  return d.result;
+}
+const optimismReasons=new Set(["optimism_rpc_transport","optimism_rpc_rate_limited","optimism_rpc_http","optimism_rpc_invalid_response","optimism_rpc_invalid_evidence","optimism_chain_mismatch"]);
+function evidenceReason(error){return optimismReasons.has(error?.message)?error.message:"optimism_rpc_invalid_evidence";}
+async function verdictAt([transaction, recipient, amount], url, signal) {
   const [chain, receipt, finalized] = await Promise.all([
-    rpc("eth_chainId", []),
-    rpc("eth_getTransactionReceipt", [transaction]),
-    rpc("eth_getBlockByNumber", ["finalized", false]),
+    optimismRead(url, "eth_chainId", [], signal),
+    optimismRead(url, "eth_getTransactionReceipt", [transaction], signal),
+    optimismRead(url, "eth_getBlockByNumber", ["finalized", false], signal),
   ]);
-  if (chain !== "0xa" || receipt?.transactionHash?.toLowerCase() !== transaction
-    || !finalized || BigInt(receipt.blockNumber) > BigInt(finalized.number)) return null;
-  const block = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false]);
-  if (block?.hash !== receipt.blockHash) return null;
+  if (chain !== "0xa") throw new Error("optimism_chain_mismatch");
+  if (!receipt || !finalized) return null;
+  if (typeof receipt.transactionHash!=="string"||!hash.test(receipt.transactionHash)||
+      !/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")||!/^0x[0-9a-f]+$/i.test(finalized.number??"")||
+      !hash.test(receipt.blockHash??"")||!["0x0","0x1"].includes(receipt.status)||
+      !Array.isArray(receipt.logs)) throw new Error("optimism_rpc_invalid_evidence");
+  if (receipt.transactionHash.toLowerCase() !== transaction || BigInt(receipt.blockNumber)>BigInt(finalized.number)) return null;
+  const block = await optimismRead(url, "eth_getBlockByNumber", [receipt.blockNumber, false], signal);
+  if (typeof block?.hash!=="string" || block.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return null;
   const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
   if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
   const matches = receipt.logs.filter((log) => !log.removed
@@ -259,6 +278,17 @@ async function verdict([transaction, recipient, amount]) {
   return matches.length === 1
     ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
     : { status: "mismatch", matching_events: 0, ...evidence };
+}
+
+async function verdict(input){
+  let last;
+  for(const url of optimismSources){
+    try{
+      // One shared deadline per provider, including the canonical block lookup.
+      return await verdictAt(input,url,AbortSignal.timeout(6000));
+    }catch(error){last=evidenceReason(error);}
+  }
+  throw new Error(last??"optimism_rpc_transport");
 }
 
 // Qualification is evidence-based and per request, not a persistent agent identity.
@@ -544,7 +574,7 @@ export class AegiPaymentJournal extends DurableObject {
     audit(request, "facilitator_verify_started",{facilitator_provider:provider});
     let verified;
     try { verified = transport?await transport.verify(proof):await post(facilitator + "/verify", payment); }
-    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable" }); throw error; }
+    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable", facilitator_provider:provider }); return reply(503,{status:"indeterminate",reason:"facilitator_verify_unavailable",settlement_started:false}); }
     if (verified.isValid !== true) {
       audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
       return challenge();
@@ -552,13 +582,14 @@ export class AegiPaymentJournal extends DurableObject {
     audit(request, "payment_verified", { network });
     let result;
     try { result = guard ? guardResult : direct ? directResult : await verdict(input); }
-    catch (error) { audit(request, "transfer_evidence_unavailable", { reason: "rpc_error" }); throw error; }
-    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable" }); }
+    catch (error) { const reason=evidenceReason(error); audit(request, "transfer_evidence_unavailable", { reason }); return reply(503,{status:"indeterminate",reason,settlement_started:false}); }
+    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable", settlement_started:false }); }
     audit(request, "verification_result_ready", { verdict: result.status });
 
     const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
-    const firstBlock = await rpc("eth_blockNumber", [], paymentRpc);
-    if (!/^0x[0-9a-f]+$/i.test(firstBlock ?? "")) throw new Error("Missing Base Sepolia block");
+    let firstBlock;
+    try{firstBlock=await rpc("eth_blockNumber",[],paymentRpc);if(!/^0x[0-9a-f]+$/i.test(firstBlock??""))throw Error("missing block");}
+    catch{audit(request,"payment_request_failed",{reason:"payment_chain_block_unavailable"});return reply(503,{status:"indeterminate",reason:"payment_chain_block_unavailable",settlement_started:false});}
     if(guard){
       const checkedAtMs=Date.now();
       const fresh=await evaluateHostedGuard(body,this.guardEnv,checkedAtMs);
