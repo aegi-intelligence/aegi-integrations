@@ -1,3 +1,4 @@
+import { cdpReadOnlyProbe } from "../payments-lab/cdp-auth-probe.mjs";
 // Private read-only dashboard. Secrets must be provisioned in the Worker.
 const headers={"Cache-Control":"private, no-store, max-age=0","Pragma":"no-cache","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 const response=(body,status=200,extra={})=>new Response(body,{status,headers:{...headers,"Content-Type":"text/plain; charset=utf-8",...extra}});
@@ -28,6 +29,7 @@ export async function privateDashboard(req,env){
  let credentials="";try{if(auth.startsWith("Basic ")&&auth.length<4096)credentials=atob(auth.slice(6));}catch{}
  if(!await equal(credentials,"aegi:"+env.AEGI_PRIVATE_PASSWORD))return response("Authentification obligatoire.",401,{"WWW-Authenticate":'Basic realm="AEGI Private", charset="UTF-8"'});
  if(req.method!=="GET")return response("Method not allowed",405,{"Allow":"GET"});
+ if(new URL(req.url).pathname==="/private/cdp-check")return response(JSON.stringify(await cdpReadOnlyProbe(env)),200,{"Content-Type":"application/json; charset=utf-8"});
  const m=await metrics(env);
  const fmt=n=>Number.isFinite(n)?n.toLocaleString("fr-FR"):"Non disponible";
  const cards=[["Invocations Worker (24 h)",fmt(m?.requests)],["Erreurs Worker (24 h)",fmt(m?.errors)],["Sous-requêtes (24 h)",fmt(m?.subrequests)],["Agents indépendants","Non attribués"],["Revenus Apify","Non connectés"],["Premier paiement indépendant","Non confirmé"]];
