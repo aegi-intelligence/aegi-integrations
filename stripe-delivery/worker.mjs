@@ -70,7 +70,8 @@ async function readBounded(req,limit=65536){
 // Owner-only notification, separate from payment and delivery. A conditional
 // R2 reservation is written before sending: at most one send attempt per
 // order, even under concurrent webhook retries. Ambiguous sends are not retried.
-const bellConfig=e=>e.DELIVERY_MODE==="live"&&e.BELL_ENABLED_LIVE==="1"&&/^[0-9]+:[A-Za-z0-9_-]+$/.test(e.TELEGRAM_BOT_TOKEN??"")&&/^[1-9][0-9]{0,20}$/.test(e.TELEGRAM_CHAT_ID??"");
+const bellChecks=e=>({flag_enabled:e.BELL_ENABLED_LIVE==="1",token_format_valid:typeof e.TELEGRAM_BOT_TOKEN==="string"&&/^[0-9]+:[A-Za-z0-9_-]+$/.test(e.TELEGRAM_BOT_TOKEN),chat_id_format_valid:typeof e.TELEGRAM_CHAT_ID==="string"&&/^[1-9][0-9]{0,20}$/.test(e.TELEGRAM_CHAT_ID)});
+const bellConfig=e=>e.DELIVERY_MODE==="live"&&Object.values(bellChecks(e)).every(Boolean);
 async function saleBell(order,e,callFetch){
  if(!bellConfig(e))return;
  let outcome="reservation_failed";
@@ -116,7 +117,7 @@ export function createHandler(callFetch=fetch,clock=Date.now){
   const live={...bindings,DELIVERY_MODE:"live",STRIPE_READ_KEY:bindings.STRIPE_READ_KEY_LIVE,STRIPE_WEBHOOK_SECRET:bindings.STRIPE_WEBHOOK_SECRET_LIVE,STRIPE_LINK_ID:bindings.STRIPE_LINK_ID_LIVE,STRIPE_PRICE_ID:bindings.STRIPE_PRICE_ID_LIVE,RECOVERY_ENABLED:bindings.RECOVERY_ENABLED_LIVE,RECOVERY_OPERATOR_KEY:bindings.RECOVERY_OPERATOR_KEY_LIVE,RECOVERY_TOKEN_KEY:bindings.RECOVERY_TOKEN_KEY_LIVE};
   const e=bindings.DELIVERY_MODE==="live"?live:bindings;
   const u=new URL(req.url);
-  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live)),recovery_enabled:Boolean(validConfig(e)&&recoveryConfig(e)),bell_enabled:Boolean(validConfig(e)&&bellConfig(e))});
+  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live)),recovery_enabled:Boolean(validConfig(e)&&recoveryConfig(e)),bell_enabled:Boolean(validConfig(e)&&bellConfig(e)),bell_checks:bellChecks(e)});
   if(!validConfig(e))return json(503,{error:"delivery unavailable"});
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
