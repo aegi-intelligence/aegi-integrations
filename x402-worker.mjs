@@ -51,7 +51,7 @@ function guardChallenge(payment,request) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
-const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. GET returns discovery terms only. POST requires a valid batch before payment terms are issued. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank required fields, duplicate nonempty string or safe integer IDs. Verdict PASS or FAIL with record and field indexes (zero-based). Fixed price 0.01 USDC per batch on Base mainnet; maximum request 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only; use the documented example to prepare a valid purchase before signing. Nonempty POST must contain a valid batch. Retry with same signed payment and same JSON input, or a private random Idempotency-Key.";
 const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
   records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
   requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
@@ -81,9 +81,9 @@ function directInputRejected(request,code,status=400) {
     example:directExample,payment_authorized:false,execution_authorized:false,
     next_step:"Correct the POST input before requesting payment terms. For discovery only, use GET /validate-json."});
 }
-async function readDirectInput(request) {
+async function readDirectInput(request,allowDiscovery=false) {
   const reader=request.body?.getReader();
-  if(!reader)return {error:"json_body_required",status:400};
+  if(!reader)return allowDiscovery?{discovery:true}:{error:"json_body_required",status:400};
   const decoder=new TextDecoder();
   let raw="",size=0;
   try {
@@ -96,8 +96,10 @@ async function readDirectInput(request) {
     }
     raw+=decoder.decode();
   } finally {reader.releaseLock();}
+  if(allowDiscovery&&size===0)return {discovery:true};
   let body;
   try {body=JSON.parse(raw);} catch {return {error:"invalid_json",status:400};}
+  if(allowDiscovery&&body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===0)return {discovery:true};
   const error=directInputError(body);
   return error?{error,status:400}:{body};
 }
@@ -124,8 +126,8 @@ async function digestText(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))),
     b=>b.toString(16).padStart(2,"0")).join("");
 }
-function directChallenge(payment) {
-  const details={x402Version:2,error:"Payment required",resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
+function directChallenge(payment,discoveryOnly=false) {
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":"Payment required",resource:{url:directUrl,description:directDescription,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],extensions:{bazaar:{
       info:{input:{type:"http",method:"POST",bodyType:"json",body:directExample},
         output:{type:"json",example:{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}}},
@@ -137,7 +139,7 @@ function directChallenge(payment) {
           issues:{type:"array",items:{type:"object"}},verification_id:{type:"string",pattern:"^[0-9a-f]{64}$"}},required:["status","validator","records_checked","issue_count","issues","verification_id"]}},required:["type","example"]}
       },required:["input"]}
     }}};
-  return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
+  return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
 }
 
 const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -326,7 +328,7 @@ export async function verifyTransfer(request, env, internalAttemptId) {
   audit(tracked, "payment_request_received", { signed, protocol_hint, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
   try {
     const response = await verifyTransferInner(tracked, env);
-    if (response.status === 402) audit(tracked, "payment_challenge_issued", { signed, discovery_only: tracked.method==="GET" });
+    if (response.status === 402) audit(tracked, "payment_challenge_issued", { signed, discovery_only: response.headers.get("AEGI-Discovery-Only")==="true" });
     if (response.status === 200 && response.headers.has("PAYMENT-RESPONSE"))
       audit(tracked, "paid_response_returned");
     audit(tracked, "payment_request_finished", { status: response.status, signed });
@@ -348,7 +350,7 @@ async function verifyTransferInner(request, env) {
     return reply(503, { error: "Payment recipient unavailable" });
   }
   // GET is discovery only: never forward credentials or execute a paid operation.
-  if (direct && request.method === "GET") return directChallenge(payment);
+  if (direct && request.method === "GET") return directChallenge(payment,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
@@ -356,7 +358,11 @@ async function verifyTransferInner(request, env) {
       if(request.headers.has("Idempotency-Key"))return directInputRejected(request,"invalid_idempotency_key");
       // This unsigned purchase request terminates here; no journal, payment
       // facilitator or paid verdict is invoked. GET remains discovery-only.
-      const parsed=await readDirectInput(request);
+      // x402scan/AgentCash may probe with a bodyless POST or {}. These
+      // return metadata only, not a validated purchase; signed retries
+      // always require a real batch and never inherit this exception.
+      const parsed=await readDirectInput(request,true);
+      if(parsed.discovery)return directChallenge(payment,true);
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
       audit(request,"payment_input_preflight_passed");
     }
