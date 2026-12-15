@@ -59,3 +59,17 @@ export async function makeDraft({ledger,call,expectedAccount,clock=()=>Date.now(
  if(x.id!==b.invoice_id||x.status!=="draft"||x.amount_paid!==0||x.subtotal!==b.count||x.lines?.has_more!==false||x.lines?.data?.length!==1||l?.parent?.invoice_item_details?.invoice_item!==b.item_id||l.amount!==b.count||Number(l.quantity)!==b.count||l.currency!=="usd"||l.livemode!==true||l.pricing?.price_details?.price!==livePrice)throw Error("draft reconciliation failed; operator review required");
  return {status:"draft",invoice_id:x.id,usage_count:b.count,subtotal_minor:b.count,currency:"usd",tax_review_required:true,amount_paid:0,auto_advance:false};
 }
+
+ // Administrator-only preflight: exactly two GETs, no Stripe writes or customer data.
+export async function qualifyLiveReadOnly({key,expectedAccount,transport=fetch}){
+ const checks={account_verified:false,price_verified:false};
+ try{
+  const call=stripeClient({key,expectedAccount,transport});
+  const a=await call("/account");
+  checks.account_verified=a?.object==="account"&&a.id===expectedAccount&&a.charges_enabled===true;
+  if(!checks.account_verified)return checks;
+  const p=await call("/prices/"+livePrice);
+  checks.price_verified=p?.object==="price"&&p.id===livePrice&&p.livemode===true&&p.active===true&&p.product===liveProduct&&p.type==="one_time"&&p.currency==="usd"&&p.unit_amount===1;
+ }catch{/* never expose remote errors, IDs, response bodies or credentials */}
+ return checks;
+}
