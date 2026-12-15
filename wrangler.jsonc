@@ -46,6 +46,9 @@
     "vars": {
       // Public synthetic test fixtures: never use in production.
       "AEGI_GUARD_PREVIEW_ONLY": "1",
+      // CDP qualification: test USDC only, never production funds.
+      "AEGI_ENABLE_CDP_TESTNET": "1",
+      "AEGI_CDP_ROUTES": "/validate-json,/verify-transfer",
       "AEGI_ENABLE_GUARD_PILOT": "1",
       "AEGI_GUARD_TRUST_KEYS": "[{\"keyId\":\"preview-fixture-mandate\",\"scope\":\"public-testnet-fixture\",\"purpose\":\"mandate\",\"rawPublicKey\":\"xoQRxDdfYJvFkqhaotZd5HqUKxZDeYcf5u1G7l2j5k0\"},{\"keyId\":\"preview-fixture-budget\",\"scope\":\"public-testnet-fixture\",\"purpose\":\"budget\",\"rawPublicKey\":\"cYvPvNuCGLgUjmWlh30yk3GxyJDHNRqt7AeolwaoeKc\"},{\"keyId\":\"preview-fixture-expectation\",\"scope\":\"public-testnet-fixture\",\"purpose\":\"expectation\",\"rawPublicKey\":\"83maHQrInIRnHHi07R7OKO_bjIwpOV8mQdgMN1wKIfA\"},{\"keyId\":\"preview-fixture-receipt\",\"scope\":\"public-testnet-fixture\",\"purpose\":\"receipt\",\"rawPublicKey\":\"ItVPGp9P5G-iZz-aVUmhqN6b25jsAzGO3qbpgE3yNbw\"}]",
       "AEGI_ENABLE_MCP_X402": "1",
