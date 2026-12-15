@@ -56,12 +56,25 @@ export function createCdpJournalTransport(env,{network,path,requirements,canonic
   // Never alter accepted terms or the EIP-3009 authorization. Only merchant
   // discovery metadata is reconstructed, for an actual direct HTTP mainnet call.
   const paymentPayload={...unchanged,...(canonicalResource?{resource:canonicalResource}:{}),...(bazaar?{extensions:{bazaar}}:{})};
-  const jwt=await cdpJwt(env.CDP_API_KEY_ID,env.CDP_API_KEY_SECRET,operation);
+  // Log only a fixed diagnostic vocabulary, never payloads, headers or secrets.
+  const diagnostic=(reason,httpStatus)=>{
+   try{console.warn(JSON.stringify({event:"cdp_upstream_error",operation,network,path,reason,...(Number.isInteger(httpStatus)?{http_status:httpStatus}:{})}));}catch{/* Logging cannot change payment behavior. */}
+  };
+  let jwt;
+  try{jwt=await cdpJwt(env.CDP_API_KEY_ID,env.CDP_API_KEY_SECRET,operation);}
+  catch(error){diagnostic("jwt_generation_failed");throw error;}
+  let phase="transport",httpStatus;
   try{
    const r=await fetchImpl(origin+"/"+operation,{method:"POST",headers:{Authorization:"Bearer "+jwt,"Content-Type":"application/json"},body:JSON.stringify({x402Version:2,paymentPayload,paymentRequirements:requirements}),redirect:"manual",signal:AbortSignal.timeout(25000)});
-   if(!r.ok)throw Error("upstream rejected");
+   httpStatus=r.status;
+   if(!r.ok){phase="upstream_rejected";throw Error("upstream rejected");}
+   phase="invalid_json";
    return await r.json();
-  }catch{throw Error(operation==="settle"?"settlement_uncertain":"facilitator_unavailable");}
+  }catch(error){
+   const reason=phase==="transport"&&(error?.name==="TimeoutError"||error?.name==="AbortError")?"timeout":phase;
+   diagnostic(reason,httpStatus);
+   throw Error(operation==="settle"?"settlement_uncertain":"facilitator_unavailable");
+  }
  };
  return Object.freeze({verify:proof=>call("verify",proof),settle:proof=>call("settle",proof)});
 }
