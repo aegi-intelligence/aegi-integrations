@@ -83,7 +83,7 @@ test("HTTP client cannot control attempt ID; MCP internal ID is retained",async(
  const mock={...env,AEGI_PAYMENT_JOURNAL:{getByName(){return {fetch(request){
   ids.push(request.headers.get("x-aegi-attempt-id"));return Response.json({}, {status:402});
  }}}}};
- const input=()=>req("/validate-json","POST",{"PAYMENT-SIGNATURE":"synthetic-proof","x-aegi-attempt-id":"spoof"},"{}");
+ const input=()=>req("/validate-json","POST",{"PAYMENT-SIGNATURE":"synthetic-proof","x-aegi-attempt-id":"spoof"},JSON.stringify(batch));
  await verifyTransfer(input(),mock);
  const internal="12345678-1234-4234-8234-123456789abc";
  await verifyTransfer(input(),mock,internal);
