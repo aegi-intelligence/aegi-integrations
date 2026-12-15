@@ -53,3 +53,20 @@ test("recurring B2B discovery offers actionable voluntary onboarding and never a
  assert.equal(b2b.price.amount,0.01);
  assert.deepEqual(b2b.onboarding_request.requested_details,stripeOffer.onboarding_request.requested_details);
 });
+
+ test("native MPP metadata is live-gated and does not change x402",()=>{
+ const live={...env,AEGI_ENABLE_MPP:"1",AEGI_ENABLE_MPP_MAINNET:"1",MPP_SECRET_KEY:"synthetic-offline-fixture-not-a-production-secret"};
+ const doc=merchantOpenApi(base,live),op=doc.paths["/validate-json-mpp"].post;
+ assert.equal(op["x-payment-info"].protocols[0].mpp.method,"evm");
+ assert.equal(op["x-payment-info"].protocols[0].mpp.intent,"charge");
+ assert.equal(op["x-payment-info"].price.amount,"0.01");
+ assert.equal(op["x-payment-info"].offers[0].amount,"10000");
+ assert.ok(op.responses["402"].headers["WWW-Authenticate"]);
+ assert.ok(op.responses["200"].headers["Payment-Receipt"]);
+ assert.equal(op.parameters[0].name,"Idempotency-Key");
+ assert.equal(op.parameters[0].required,true);
+ assert.deepEqual(op.requestBody,base.paths["/validate-json"].post.requestBody);
+ for(const p of routes)assert.deepEqual(doc.paths[p],merchantOpenApi(base,env).paths[p]);
+ for(const bad of [{...live,MPP_SECRET_KEY:"short"},{...live,AEGI_ENABLE_MPP:"0"},{...live,AEGI_ENABLE_MPP_MAINNET:"0"},{...live,AEGI_ENABLE_MAINNET_SETTLEMENT:"0"},{...live,AEGI_PROD_RECIPIENT:"0x"+"0".repeat(40)}])assert.equal(merchantOpenApi(base,bad).paths["/validate-json-mpp"],undefined);
+ assert.equal(base.paths["/validate-json-mpp"],undefined);
+});
