@@ -36,6 +36,21 @@ doc.info.contact = {
   op.responses["402"].headers={"PAYMENT-REQUIRED":{description:"Base64 encoded x402 V2 payment requirements",schema:{type:"string"}}};
   op.responses["200"].headers={"PAYMENT-RESPONSE":{description:"Base64 encoded settlement receipt",schema:{type:"string"}}};
  }
+ // Advertise MPP only when the existing live route is configured; never expose secrets.
+ if(merchantEnabled(env)&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&
+    typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&doc.paths["/validate-json"]?.post){
+  const op=structuredClone(doc.paths["/validate-json"].post);
+  const currency="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  op.operationId="validateJsonMpp";op.summary="Check JSON integrity via native MPP";
+  op.description="Native MPP EVM charge on Base Mainnet, 0.01 USDC per batch. For a real purchase generate a private random 32-byte lowercase hex Idempotency-Key before the first POST and preserve it with the same JSON input on retry. An unsigned probe without this header is discovery only: do not sign its challenge. Obtain payment authorization; never switch rails while settlement is uncertain.";
+  op.parameters=[{name:"Idempotency-Key",in:"header",required:true,description:"Private random 32-byte lowercase hex key; generate locally for each new operation and reuse for retry. Do not log or disclose it.",schema:{type:"string",pattern:"^[0-9a-f]{64}$"}}];
+  op["x-payment-info"]={protocols:[{mpp:{method:"evm",intent:"charge",currency}}],price:{mode:"fixed",currency:"USD",amount:"0.01"},offers:[{method:"evm",intent:"charge",currency,amount:"10000"}]};
+  op.responses["402"]={description:"MPP Payment Required. Without an Idempotency-Key, the unsigned probe is discovery only and cannot be used to settle.",headers:{"WWW-Authenticate":{description:"Native MPP Payment challenge",schema:{type:"string"}},"AEGI-Discovery-Only":{description:"When 1, obtain a fresh operational challenge before signing",schema:{type:"string"}}}};
+  op.responses["200"].headers={"Payment-Receipt":{description:"Native MPP settlement receipt",schema:{type:"string"}}};
+  doc.paths["/validate-json-mpp"]={post:op};
+  doc.info.description+=" Native MPP is available as a controlled Mainnet pilot.";
+  doc.info["x-guidance"]+=" For MPP use POST /validate-json-mpp with a private random 32-byte lowercase hex Idempotency-Key, created before the first request. Never pay a discovery-only challenge.";
+ }
  return doc;
 }
 export function merchantManifest(req,env){
