@@ -87,7 +87,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
    let terms;try{terms=await response.json();}catch{return reject("payment_terms_unavailable","payment_terms_unavailable");}
    if(!plain(terms)||terms.x402Version!==2||!Array.isArray(terms.accepts)||terms.accepts.length!==1||!plain(terms.resource)||typeof terms.resource.description!=="string")return reject("payment_terms_invalid","invalid_payment_terms");
    // HTTP Bazaar extension is not valid MCP discovery metadata.
-   const challenge={x402Version:2,error:proofPresent?"Payment not accepted":"Payment required",resource:{url:resource,description:terms.resource.description,mimeType:"application/json"},accepts:terms.accepts};
+   // The in-process HTTP worker emits only fixed or allowlisted error codes.
+   const challenge={x402Version:2,error:proofPresent?(typeof terms.error==="string"?terms.error:"Payment not accepted"):"Payment required",resource:{url:resource,description:terms.resource.description,mimeType:"application/json"},accepts:terms.accepts};
    log(proofPresent?"payment_not_accepted":"payment_required");
    return textResult(challenge,true);
  }
