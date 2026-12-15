@@ -11,16 +11,23 @@ export async function supportedJwt(id,secret,now=Math.floor(Date.now()/1000)){
   const message=json({alg:"EdDSA",typ:"JWT",kid:id,nonce})+"."+json({sub:id,iss:"cdp",iat:now,nbf:now,exp:now+120,uris:["GET api.cdp.coinbase.com/platform/v2/x402/supported"]});
   return message+"."+encode(new Uint8Array(await crypto.subtle.sign("Ed25519",key,new TextEncoder().encode(message))));
 }
-export async function cdpReadOnlyProbe(env,fetchImpl=fetch){
+export async function cdpReadOnlyProbe(env,fetchImpl=(url,options)=>globalThis.fetch(url,options)){
   if(!env?.CDP_API_KEY_ID||!env?.CDP_API_KEY_SECRET)return {status:"credentials_missing"};
   let jwt;
   try{jwt=await supportedJwt(env.CDP_API_KEY_ID,env.CDP_API_KEY_SECRET);}
   catch{return {status:"credential_format_or_runtime_error"};}
+  let r;
+  const start=Date.now();
   try{
-    const r=await fetchImpl(url,{method:"GET",headers:{Authorization:"Bearer "+jwt,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
-    if(!r.ok)return {status:"upstream_rejected",http_status:r.status};
-    const data=await r.json();
-    const kinds=Array.isArray(data.kinds)?data.kinds:[];
-    return {status:"supported_response_received",http_status:r.status,base_mainnet_exact_v2:kinds.some(k=>k.x402Version===2&&k.network==="eip155:8453"&&k.scheme==="exact"),base_sepolia_exact_v2:kinds.some(k=>k.x402Version===2&&k.network==="eip155:84532"&&k.scheme==="exact"),payment_executed:false};
-  }catch{return {status:"upstream_or_response_error"};}
+    r=await fetchImpl(url,{method:"GET",headers:{Authorization:"Bearer "+jwt,Accept:"application/json"},redirect:"manual",signal:AbortSignal.timeout(10000)});
+  }catch(e){
+    const reason=e?.name==="TimeoutError"||e?.name==="AbortError"?"timeout":e?.name==="TypeError"&&/illegal invocation/i.test(e.message??"")?"runtime_binding":e?.name==="TypeError"?"network_or_runtime":"unexpected_runtime";
+    return {status:"upstream_request_error",reason,elapsed_ms:Date.now()-start,payment_executed:false};
+  }
+  if(!r.ok)return {status:"upstream_rejected",http_status:r.status};
+  let data;
+  try{data=await r.json();}catch{return {status:"upstream_non_json_response",http_status:r.status,payment_executed:false};}
+  if(!Array.isArray(data?.kinds)||data.kinds.some(k=>!k||typeof k!=="object"))return {status:"upstream_unexpected_schema",http_status:r.status,payment_executed:false};
+  const kinds=data.kinds;
+  return {status:"supported_response_received",http_status:r.status,base_mainnet_exact_v2:kinds.some(k=>k.x402Version===2&&k.network==="eip155:8453"&&k.scheme==="exact"),base_sepolia_exact_v2:kinds.some(k=>k.x402Version===2&&k.network==="eip155:84532"&&k.scheme==="exact"),payment_executed:false};
 }
