@@ -41,7 +41,7 @@ jobs:
           assert.equal(health.usage_enabled,false);
           assert.equal(health.draft_enabled,false);
           assert.equal(health.collection_enabled,false);
-          for(const op of ['enroll','validate-json','draft','usage','stop']){
+          for(const op of ['enroll','validate-json','draft','usage','stop','reconcile']){
             const response=await fetch(base+'/v1/customers/cus_fixture123/2026-12/'+op,{method:'POST',headers:{Authorization:'Bearer synthetic-local-token-12345678901234567890'},body:'{}'});
             assert.equal(response.status,503);
           }
