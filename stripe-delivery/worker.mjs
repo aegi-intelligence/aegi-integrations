@@ -7,6 +7,39 @@ const enc=new TextEncoder();
 const sessionPattern=/^cs_(test|live)_[A-Za-z0-9]{16,256}$/;
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,"0")).join("");
 const hash=async v=>hex(await crypto.subtle.digest("SHA-256",enc.encode(v)));
+// Separate per-mode credentials. Recovery is an opt-in operator-assisted path,
+// not a public email lookup or a mechanism that can create a payment.
+const recoveryTTL=24*60*60*1000;
+const keyPattern=/^[0-9a-f]{64}$/;
+const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const recoveryConfig=e=>e.RECOVERY_ENABLED==="1"&&keyPattern.test(e.RECOVERY_OPERATOR_KEY??"")&&keyPattern.test(e.RECOVERY_TOKEN_KEY??"")&&e.RECOVERY_OPERATOR_KEY!==e.RECOVERY_TOKEN_KEY;
+const keyBytes=k=>Uint8Array.from(k.match(/../g),v=>parseInt(v,16));
+const base64url=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+const unbase64url=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+const recoveryAAD=e=>enc.encode("AEGI-WORKFLOW-RECOVERY-V1:"+e.DELIVERY_MODE);
+async function recoveryKey(e,usage){return crypto.subtle.importKey("raw",keyBytes(e.RECOVERY_TOKEN_KEY),{name:"AES-GCM"},false,[usage]);}
+async function operatorAuthorized(req,e){
+ const value=req.headers.get("Authorization")??"";
+ if(!/^Bearer [0-9a-f]{64}$/.test(value))return false;
+ const a=await hash(value.slice(7)),b=await hash(e.RECOVERY_OPERATOR_KEY);
+ let mismatch=0;for(let i=0;i<a.length;i++)mismatch|=a.charCodeAt(i)^b.charCodeAt(i);
+ return mismatch===0;
+}
+async function recoveryToken(id,e,now){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:recoveryAAD(e)},await recoveryKey(e,"encrypt"),enc.encode(JSON.stringify({v:1,id,exp:now+recoveryTTL})));
+ return "v1."+base64url(iv)+"."+base64url(new Uint8Array(encrypted));
+}
+async function recoverySession(token,e,now){
+ if(typeof token!=="string"||!/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{20,1024}$/.test(token))return null;
+ try{
+  const [,iv,data]=token.split(".");
+  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:unbase64url(iv),additionalData:recoveryAAD(e)},await recoveryKey(e,"decrypt"),unbase64url(data));
+  const p=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(clear));
+  if(p?.v!==1||!Number.isSafeInteger(p.exp)||p.exp<=now||p.exp>now+recoveryTTL||typeof p.id!=="string"||!sessionPattern.test(p.id)||!p.id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return null;
+  return p.id;
+ }catch{return null;}
+}
 const artifactKey=e=>e.DELIVERY_MODE==="test"?"workflow-guard-test-fixture.zip":"workflow-guard-v1.0.zip";
 const downloadName=e=>e.DELIVERY_MODE==="test"?"AEGI-TEST-FIXTURE.zip":"AEGI-Workflow-Guard-v1.0.zip";
 const validConfig=e=>["test","live"].includes(e.DELIVERY_MODE)&&e.DELIVERY_ENABLED==="1"&&typeof e.STRIPE_READ_KEY==="string"&&e.STRIPE_READ_KEY.startsWith("rk_"+e.DELIVERY_MODE+"_")&&/^plink_[A-Za-z0-9]+$/.test(e.STRIPE_LINK_ID??"")&&/^price_[A-Za-z0-9]+$/.test(e.STRIPE_PRICE_ID??"")&&/^whsec_[A-Za-z0-9]+$/.test(e.STRIPE_WEBHOOK_SECRET??"")&&e.ARTIFACTS&&e.ORDERS;
@@ -28,13 +61,13 @@ export async function verifySignature(raw,signature,secret,now=Date.now()){
  }
  return false;
 }
-async function readBounded(req){
+async function readBounded(req,limit=65536){
  const reader=req.body?.getReader();if(!reader)throw Error("body");
- let length=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>65536){await reader.cancel();throw Error("too large");}chunks.push(value);}}finally{reader.releaseLock();}
+ let length=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();throw Error("too large");}chunks.push(value);}}finally{reader.releaseLock();}
  const bytes=new Uint8Array(length);let off=0;for(const chunk of chunks){bytes.set(chunk,off);off+=chunk.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
-export function createHandler(callFetch=fetch){
+export function createHandler(callFetch=fetch,clock=Date.now){
  async function stripe(path,e){
   const stage=path.includes("/line_items")?"stripe_items":"stripe_session";
   try{
@@ -46,10 +79,13 @@ export function createHandler(callFetch=fetch){
   return await r.json();
   }catch(err){throw diagnostic(stage,err?.status);}
  }
- async function qualify(id,e,webhook=false){
+ async function qualify(id,e,webhook=false,expectedEmail=null){
   if(!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return null;
   const s=await stripe("checkout/sessions/"+id+"?expand%5B%5D=payment_intent.latest_charge",e);
   if(!s||s.id!==id)return null;
+  // Recovery is issued only for a matching checkout email and must be
+  // delivered by the operator to that Stripe-recorded address.
+  if(expectedEmail!==null&&(typeof s.customer_details?.email!=="string"||s.customer_details.email.trim().toLowerCase()!==expectedEmail))return null;
   if(s.payment_link!==e.STRIPE_LINK_ID||s.payment_status!=="paid")return webhook?{ignored:true}:null;
   const items=await stripe("checkout/sessions/"+id+"/line_items?limit=2",e);
   if(!isPaidOrder(s,items,e))return null;
@@ -60,10 +96,10 @@ export function createHandler(callFetch=fetch){
   try{await e.ORDERS.put("paid/"+order.session_hash+".json",JSON.stringify(order),{httpMetadata:{contentType:"application/json"}});}catch{throw diagnostic("order_record");}
  }
  return {async fetch(req,bindings){
-  const live={...bindings,DELIVERY_MODE:"live",STRIPE_READ_KEY:bindings.STRIPE_READ_KEY_LIVE,STRIPE_WEBHOOK_SECRET:bindings.STRIPE_WEBHOOK_SECRET_LIVE,STRIPE_LINK_ID:bindings.STRIPE_LINK_ID_LIVE,STRIPE_PRICE_ID:bindings.STRIPE_PRICE_ID_LIVE};
+  const live={...bindings,DELIVERY_MODE:"live",STRIPE_READ_KEY:bindings.STRIPE_READ_KEY_LIVE,STRIPE_WEBHOOK_SECRET:bindings.STRIPE_WEBHOOK_SECRET_LIVE,STRIPE_LINK_ID:bindings.STRIPE_LINK_ID_LIVE,STRIPE_PRICE_ID:bindings.STRIPE_PRICE_ID_LIVE,RECOVERY_ENABLED:bindings.RECOVERY_ENABLED_LIVE,RECOVERY_OPERATOR_KEY:bindings.RECOVERY_OPERATOR_KEY_LIVE,RECOVERY_TOKEN_KEY:bindings.RECOVERY_TOKEN_KEY_LIVE};
   const e=bindings.DELIVERY_MODE==="live"?live:bindings;
   const u=new URL(req.url);
-  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live))});
+  if(u.pathname==="/health"&&req.method==="GET")return json(200,{enabled:Boolean(validConfig(e)),mode:e.DELIVERY_MODE==="live"?"live":"test",payment_creation:false,live_configured:Boolean(validConfig(live)),recovery_enabled:Boolean(validConfig(e)&&recoveryConfig(e))});
   if(!validConfig(e))return json(503,{error:"delivery unavailable"});
   if(u.pathname==="/webhook"&&req.method==="POST"){
    let event;try{const raw=await readBounded(req);if(!await verifySignature(raw,req.headers.get("Stripe-Signature"),e.STRIPE_WEBHOOK_SECRET))return json(400,{error:"invalid signature"});event=JSON.parse(raw);}catch{return json(400,{error:"invalid event"});}
@@ -79,8 +115,29 @@ export function createHandler(callFetch=fetch){
    if(typeof id!=="string"||!sessionPattern.test(id)||!id.startsWith("cs_"+e.DELIVERY_MODE+"_"))return json(400,{error:"invalid session reference"});
    try{const order=await qualify(id,e,thin);if(!order)return json(409,{error:"order qualification failed"});if(order.ignored)return json(200,{received:true});let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}if(!found)return json(503,{error:"artifact unavailable"});await record(order,e);return json(200,{received:true});}catch(err){return json(503,{error:"retry required",...failure(err,e,"webhook")});}
   }
+  if(u.pathname==="/operator/recovery"&&req.method==="POST"){
+   if(!recoveryConfig(e))return json(404,{error:"not found"});
+   if(!await operatorAuthorized(req,e))return json(403,{error:"not authorized"});
+   let input;try{input=JSON.parse(await readBounded(req,4096));}catch{return json(400,{error:"invalid recovery request"});}
+   const id=input?.session_id,email=typeof input?.checkout_email==="string"?input.checkout_email.trim().toLowerCase():"";
+   if(typeof id!=="string"||!sessionPattern.test(id)||email.length>254||!emailPattern.test(email))return json(400,{error:"invalid recovery request"});
+   try{
+    const order=await qualify(id,e,false,email);if(!order)return json(403,{error:"order not qualified"});
+    let found;try{found=await e.ARTIFACTS.head(artifactKey(e));}catch{throw diagnostic("artifact_head");}
+    if(!found)return json(503,{error:"artifact unavailable"});
+    await record(order,e);
+    const token=await recoveryToken(id,e,clock());
+    return json(200,{download_path:"/download?token="+token,expires_in_seconds:recoveryTTL/1000,delivery:"operator must send only to the verified Stripe checkout email"});
+   }catch(err){return json(503,{error:"recovery temporarily unavailable",...failure(err,e,"operator_recovery")});}
+  }
   if(u.pathname==="/download"&&req.method==="GET"){
-   try{const order=await qualify(u.searchParams.get("session_id")??"",e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});let artifact;try{artifact=await e.ARTIFACTS.get(artifactKey(e));}catch{throw diagnostic("artifact_read");}if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch(err){return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me",...failure(err,e,"download")});}
+   try{
+    let id=u.searchParams.get("session_id")??"";
+    if(u.searchParams.has("token")){
+     if(!recoveryConfig(e)||u.searchParams.has("session_id")||u.searchParams.getAll("token").length!==1)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});
+     id=await recoverySession(u.searchParams.get("token"),e,clock())??"";
+    }
+    const order=await qualify(id,e);if(!order)return json(403,{error:"payment not confirmed",support:"aegi.intelligence@proton.me"});let artifact;try{artifact=await e.ARTIFACTS.get(artifactKey(e));}catch{throw diagnostic("artifact_read");}if(!artifact)return json(503,{error:"artifact unavailable",support:"aegi.intelligence@proton.me"});await record(order,e);return new Response(artifact.body,{headers:{...headers,"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+downloadName(e)+'"'}});}catch(err){return json(503,{error:"delivery temporarily unavailable",support:"aegi.intelligence@proton.me",...failure(err,e,"download")});}
   }
   return json(404,{error:"not found"});
  }};
