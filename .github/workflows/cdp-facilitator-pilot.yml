@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'payments-lab/cdp-facilitator*'
+      - 'payments-lab/cdp-auth-probe*'
+      - 'radar/private-dashboard.mjs'
+      - 'worker.mjs'
       - '.github/workflows/cdp-facilitator-pilot.yml'
 permissions:
   contents: read
@@ -17,4 +20,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test payments-lab/cdp-facilitator.test.mjs
+      - run: node --test payments-lab/cdp-facilitator.test.mjs payments-lab/cdp-auth-probe.test.mjs
