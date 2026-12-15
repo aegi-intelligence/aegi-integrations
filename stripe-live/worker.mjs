@@ -1,9 +1,14 @@
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
-import {stripeClient,assertCustomer,makeDraft} from "./pilot-invoice.mjs";
+import {stripeClient,assertCustomer,makeDraft,qualifyLiveReadOnly} from "./pilot-invoice.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft)$/;
+const configChecks=e=>{
+ let bindingsValid=false;
+ try{const b=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"null");bindingsValid=!!b&&typeof b==="object"&&!Array.isArray(b)&&Object.keys(b).length<=20&&Object.entries(b).every(([k,v])=>/^cus_[A-Za-z0-9]{1,128}:\d{4}-(?:0[1-9]|1[0-2])$/.test(k)&&typeof v==="string"&&hex.test(v)&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST));}catch{}
+ return {admin_digest_valid:typeof e.AEGI_LIVE_ADMIN_DIGEST==="string"&&hex.test(e.AEGI_LIVE_ADMIN_DIGEST),stripe_key_format_valid:typeof e.AEGI_LIVE_STRIPE_KEY==="string"&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY),account_configured:e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi",client_registry_valid:bindingsValid,journal_bound:!!e.AEGI_LIVE_JOURNAL};
+};
 const enabled=e=>e.AEGI_LIVE_ENABLED==="1"&&hex.test(e.AEGI_LIVE_ADMIN_DIGEST??"")&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY??"")&&e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi";
 function binding(e,customer,period){try{const bindings=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"{}");if(!bindings||typeof bindings!=="object"||Array.isArray(bindings)||Object.keys(bindings).length>20)return null;const v=bindings[customer+":"+period];return hex.test(v??"")&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST)?v:null;}catch{return null;}}
 const tokenOf=r=>/^Bearer [A-Za-z0-9_-]{32,256}$/.test(r.headers.get("authorization")??"")?r.headers.get("authorization").slice(7):"";
@@ -56,7 +61,14 @@ export class AegiLivePilotJournal extends DurableObject{
 }
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
- if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
+ if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false,configuration_checks:configChecks(e)});
+ if(path==="/operator/qualify"&&r.method==="POST"){
+  const t=tokenOf(r),c=configChecks(e);
+  if(!t||!c.admin_digest_valid||!equal(await digest(t),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
+  if(!c.stripe_key_format_valid||!c.account_configured)return reply(503,{error:"Stripe configuration invalid",account_verified:false,price_verified:false});
+  const checks=await qualifyLiveReadOnly({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+  return reply(checks.account_verified&&checks.price_verified?200:503,{...checks,read_only:true,collection_enabled:false});
+ }
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
  // Reject unauthenticated traffic at the edge before allocating a journal.
