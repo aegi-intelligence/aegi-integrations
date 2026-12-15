@@ -17,3 +17,13 @@ Tests: node --test stripe-delivery/worker.test.mjs. Mock-only; no Stripe calls, 
 ## Cloudflare initial deployment
 
 Deploy the `fix/stripe-workflow-guard-delivery` branch with root directory `stripe-delivery` and `npx wrangler deploy --name aegi-stripe-delivery --config wrangler.jsonc`. Initial deployment is disabled in test mode; verify `/health` and both private R2 bindings before adding test credentials. Do not retry the earlier failed `main` build.
+
+## Operator-assisted recovery candidate (default OFF)
+
+The original Stripe redirect is unchanged. For a buyer who loses it, first identify the order in Stripe Dashboard and verify that the request relates to the original purchase. Do not send an archive or a bearer link to an unverified claimant. Enable recovery only after reviewing this flow in the separate sandbox and confirming access controls and retention.
+
+Set separate cryptographically random 32-byte lowercase hex secrets for operator authorization and token encryption. Sandbox names: RECOVERY_OPERATOR_KEY and RECOVERY_TOKEN_KEY, flag RECOVERY_ENABLED=1. Live names: RECOVERY_OPERATOR_KEY_LIVE and RECOVERY_TOKEN_KEY_LIVE, flag RECOVERY_ENABLED_LIVE=1. Do not reuse secrets across purposes or modes. Store in Cloudflare secret bindings, never Git, chat, logs or shared command histories. Keep request URL logging disabled.
+
+POST /operator/recovery with Authorization: Bearer <operator secret>, JSON session_id and checkout_email copied from the verified Stripe order. The worker re-fetches Stripe, verifies original checkout email, paid state, correct link and price, no refund/dispute, and private artifact availability. It returns a relative download_path with an authenticated encrypted token valid for 24 hours. Prefix only the trusted delivery Worker origin. Send the resulting confidential link only to the email address recorded in Stripe, not an address supplied by a claimant. Never paste the token into chat or public tickets. There is no public email search and no automatic email sending. Each redemption independently rechecks payment; refund or dispute blocks access. Token-key rotation revokes outstanding links. Tokens are reusable within their validity, not single-use; treat them as bearer secrets. Existing original checkout redirect links retain their prior behavior.
+
+This is an operator-assisted recovery path, not an unattended recovery system. Automated delivery email needs a separately approved sender, authenticated webhook or queue, abuse controls, retry/idempotency and actual sandbox end-to-end testing. No new paid service is assumed.
