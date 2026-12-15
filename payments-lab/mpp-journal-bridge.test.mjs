@@ -35,10 +35,24 @@ test('native signature converted to exact journal request, no independent settle
 });
 test('disabled and malformed requests cannot call journal',async()=>{
  const f=fixture();assert.equal((await nativeMppBridge(new Request(url,{method:'POST',headers,body}),{...f.config,enabled:false})).status,503);
- assert.equal((await nativeMppBridge(new Request(url,{method:'POST',body}),f.config)).status,400);
+ assert.equal((await nativeMppBridge(new Request(url,{method:'POST',headers:{Authorization:'Payment invalid'},body}),f.config)).status,400);
  assert.equal((await nativeMppBridge(new Request(url,{method:'POST',headers:{...headers,'PAYMENT-SIGNATURE':'bad'},body}),f.config)).status,400);assert.equal(f.count(),0);
 });
 test('uncertain journal result returns reconciliation state, not another 402 offer',async()=>{
  const f=fixture({decline:true});const r=await f.client.fetch(url,{method:'POST',headers,body});
  assert.equal(r.status,409);assert.equal(r.headers.has('www-authenticate'),false);assert.equal(f.count(),1);
+});
+
+test('unsigned registry probes return discovery-only SDK challenges without journal access',async()=>{
+ const f=fixture();
+ for(const probeBody of [undefined,'{}',body]){
+  const r=await nativeMppBridge(new Request(url,{method:'POST',body:probeBody}),f.config);
+  assert.equal(r.status,402);assert.match(r.headers.get('www-authenticate')??'',/^Payment\s/i);
+  assert.equal(r.headers.get('aegi-discovery-only'),'1');assert.equal(r.headers.get('payment-receipt'),null);
+ }
+ const real=await nativeMppBridge(new Request(url,{method:'POST',headers,body}),f.config);
+ assert.equal(real.status,402);assert.equal(real.headers.get('aegi-discovery-only'),null);
+ assert.equal((await nativeMppBridge(new Request(url,{method:'POST',headers:{'Idempotency-Key':'invalid'},body}),f.config)).status,400);
+ assert.equal((await nativeMppBridge(new Request(url,{method:'POST',headers:{Authorization:'Payment invalid'},body}),f.config)).status,400);
+ assert.equal(f.count(),0);
 });

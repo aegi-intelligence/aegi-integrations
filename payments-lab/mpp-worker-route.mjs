@@ -1,7 +1,7 @@
 import { nativeMppBridge } from "./mpp-journal-bridge.mjs";
 const cors={
   "Access-Control-Allow-Origin":"*",
-  "Access-Control-Expose-Headers":"WWW-Authenticate, Payment-Receipt"
+  "Access-Control-Expose-Headers":"WWW-Authenticate, Payment-Receipt, AEGI-Discovery-Only"
 };
 function wrap(response){
   const headers=new Headers(response.headers);
