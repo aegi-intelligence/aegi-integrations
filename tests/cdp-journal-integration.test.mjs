@@ -121,3 +121,60 @@ test("caller cannot select internal ingress; unsigned discovery does not invoke 
  await verifyTransfer(request(proof(),batch,undefined,{"x-aegi-ingress":"internal"}),e);assert.equal(ingress,"http");
  const r=await verifyTransfer(new Request(origin+"/validate-json",{method:"POST",body:JSON.stringify(batch)}),{...env,AEGI_PAYMENT_JOURNAL:{getByName(){throw Error("must not invoke")}}});assert.equal(r.status,402);
 });
+
+test("Verify Transfer uses the same durable journal and CDP route without changing Optimism evidence or Base price",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0;
+ const tx=hash("5"),blockHash=hash("6"),recipient="0x"+"7".repeat(40);
+ try{
+  globalThis.fetch=async(url,o)=>{
+   const data=JSON.parse(o.body);
+   if(url.includes("api.cdp.coinbase.com")){
+    assert.equal(data.paymentPayload.resource.url,origin+"/verify-transfer");
+    assert.equal(data.paymentRequirements.amount,"10000");
+    assert.equal(data.paymentRequirements.network,network);
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    settles++;assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"cdp");
+    return Response.json({success:true,network,transaction:hash("8")});
+   }
+   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   assert.equal(url,"https://mainnet.optimism.io");
+   if(data.method==="eth_chainId")return Response.json({result:"0xa"});
+   if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
+   if(data.method==="eth_getBlockByNumber")return Response.json({result:data.params[0]==="finalized"?{number:"0x20"}:{hash:blockHash}});
+   throw Error("unexpected RPC");
+  };
+  const make=()=>new Request(origin+"/verify-transfer",{method:"POST",headers:{"Content-Type":"application/json","PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof("/verify-transfer","a"))).toString("base64")},body:JSON.stringify({transaction:tx,recipient,amount:"1000000"})});
+  const first=await verifyTransfer(make(),j.env);assert.equal(first.status,200);assert.equal((await first.json()).status,"confirmed");
+  const second=await verifyTransfer(make(),j.env);assert.equal(second.status,200);assert.equal((await second.json()).recovered,true);assert.equal(settles,1);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("concurrent authorization with different request keys can reserve and settle only once",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("api.cdp.coinbase.com")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    settles++;return Response.json({success:true,network,transaction:hash("b")});
+   }
+   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+  };
+  const p=proof("/validate-json","c");
+  const both=await Promise.all([verifyTransfer(request(p,batch,"d".repeat(64)),j.env),verifyTransfer(request(p,batch,"e".repeat(64)),j.env)]);
+  assert.deepEqual(both.map(r=>r.status).sort(),[200,409]);assert.equal(settles,1);
+ }finally{globalThis.fetch=old;j.db.close();}
+});
+test("flags absent preserves existing PayAI transport and does not require CDP secrets",async()=>{
+ const config={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:payTo};
+ const j=journal(config),old=globalThis.fetch;let settles=0;
+ try{
+  globalThis.fetch=async(url,o)=>{
+   if(url.includes("payai")){
+    if(url.endsWith("/verify"))return Response.json({isValid:true});
+    settles++;return Response.json({success:true,network,transaction:hash("f")});
+   }
+   assert.ok(!url.includes("coinbase"));assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+  };
+  assert.equal((await verifyTransfer(request(proof()),j.env)).status,200);
+  assert.equal(settles,1);assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"existing");
+ }finally{globalThis.fetch=old;j.db.close();}
+});
