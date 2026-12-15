@@ -13,7 +13,7 @@ export function stripeClient({key,expectedAccount,transport=(url,options)=>globa
   if(write&&(!["/invoices","/invoiceitems"].includes(path)||!/^aegi-live-[a-f0-9]{64}-(invoice|item)$/.test(idempotencyKey??"")))throw Error("unsupported write");
   const headers={Authorization:"Bearer "+key};
   if(write){headers["Content-Type"]="application/x-www-form-urlencoded";headers["Idempotency-Key"]=idempotencyKey;}
-  const res=await transport("https://api.stripe.com/v1"+path,{method:write?"POST":"GET",headers,body:write?new URLSearchParams(params):undefined,redirect:"error",signal:AbortSignal.timeout(10000)});
+  const res=await transport("https://api.stripe.com/v1"+path,{method:write?"POST":"GET",headers,body:write?new URLSearchParams(params):undefined,redirect:"manual",signal:AbortSignal.timeout(10000)});
   if(!res.ok)throw Error("Stripe request not confirmed; reconcile before retry");
   return res.json();
  };
@@ -69,7 +69,7 @@ export async function qualifyLiveReadOnly({key,expectedAccount,transport=(url,op
   try{
    const res=await transport(url,options);
    http_status=res.status;
-   reason=res.ok?"response_received":res.status===401?"stripe_authentication_failed":res.status===403?"stripe_permission_denied":res.status===429?"stripe_rate_limited":"stripe_http_error";
+   reason=res.status>=300&&res.status<400?"stripe_redirect_refused":res.ok?"response_received":res.status===401?"stripe_authentication_failed":res.status===403?"stripe_permission_denied":res.status===429?"stripe_rate_limited":"stripe_http_error";
    return res;
   }catch(err){
    reason=err?.name==="TimeoutError"||err?.name==="AbortError"?"transport_timeout":err?.name==="TypeError"&&/illegal invocation/i.test(err.message??"")?"transport_binding_error":"transport_failed";
