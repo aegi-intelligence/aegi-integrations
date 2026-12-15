@@ -299,7 +299,7 @@ function audit(request, stage, details = {}) {
 // cookies or browser credentials. Do not apply this policy to private dashboards.
 const paymentCors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+  "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, AEGI-Discovery-Only",
 };
 function withPaymentCors(response) {
   const headers = new Headers(response.headers);
