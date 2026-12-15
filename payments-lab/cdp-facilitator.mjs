@@ -9,7 +9,7 @@ export function selectProvider({network,path,enabled,provider}) {
   if(provider==="payai" || provider==="cdp")return provider;
   throw Error("invalid facilitator configuration");
 }
-export function createTransport({provider,apiKeyId,apiKeySecret,generateJwt,fetchImpl=fetch}){
+export function createTransport({provider,apiKeyId,apiKeySecret,generateJwt,fetchImpl=(url,options)=>globalThis.fetch(url,options)}){
   if(!["payai","cdp"].includes(provider))throw Error("unsupported provider");
   if(provider==="cdp" && (!apiKeyId || !apiKeySecret || typeof generateJwt!=="function"))throw Error("CDP authentication not configured");
   const origin=provider==="cdp"?CDP:PAYAI;
