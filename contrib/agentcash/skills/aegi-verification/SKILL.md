@@ -54,3 +54,20 @@ npx agentcash@latest fetch https://aegi-integrations.malglaivecyril.workers.dev/
 ```
 
 Do not execute the paid example during a no-spend qualification.
+
+## Native MPP option (Mainnet pilot)
+
+Discovery and schema inspection do not authorize spending:
+
+```bash
+npx agentcash@latest discover https://aegi-integrations.malglaivecyril.workers.dev --include-guidance
+npx agentcash@latest check https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp
+```
+
+Only after explicit payment authorization, generate a fresh private random 32-byte lowercase hex operation key locally (e.g. using a cryptographic random generator), store it privately with the exact request, then supply it as Idempotency-Key. The CLI supports repeatable -H headers and a maximum amount. Example template, not an instruction to spend:
+
+```bash
+npx agentcash@latest fetch https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp -m POST -H "Idempotency-Key: $AEGI_OPERATION_KEY" -b '{"records":[{"id":"order-1","amount":25}],"requiredFields":["id","amount"]}' --payment-protocol mpp --payment-network base --max-amount 0.01
+```
+
+Do not sign a discovery-only challenge. Do not retry with another key or rail while payment is uncertain. Retain the native Payment-Receipt and verification ID. MPP mainnet settlement through AgentCash has not yet been independently qualified. See https://agentcash.dev/docs/cli/fetch.
