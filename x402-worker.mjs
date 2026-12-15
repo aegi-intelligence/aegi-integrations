@@ -134,9 +134,8 @@ function directChallenge(payment,discoveryOnly=false) {
       schema:{$schema:"https://json-schema.org/draft/2020-12/schema",type:"object",properties:{
         input:{type:"object",properties:{type:{const:"http",type:"string"},method:{type:"string",enum:["POST"]},bodyType:{const:"json",type:"string"},body:directSchema},
           required:["type","method","bodyType","body"],additionalProperties:false},
-        output:{type:"object",properties:{type:{const:"json",type:"string"},example:{type:"object",properties:{
-          status:{type:"string",enum:["PASS","FAIL"]},validator:{type:"string"},records_checked:{type:"integer"},issue_count:{type:"integer"},
-          issues:{type:"array",items:{type:"object"}},verification_id:{type:"string",pattern:"^[0-9a-f]{64}$"}},required:["status","validator","records_checked","issue_count","issues","verification_id"]}},required:["type","example"]}
+        // Bazaar output metadata uses the portable specification example; actual response fields remain unchanged.
+        output:{type:"object",properties:{type:{type:"string"},example:{type:"object"}},required:["type"]}
       },required:["input"]}
     }}};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
@@ -198,16 +197,7 @@ function paymentChallenge(payment) {
             type: { const: "http", type: "string" }, method: { type: "string", enum: ["POST"] },
             bodyType: { const: "json", type: "string" }, body: bodySchema
           }, required: ["type", "method", "bodyType", "body"], additionalProperties: false },
-          output: { type: "object", properties: {
-            type: { type: "string", const: "json" },
-            example: { type: "object", properties: {
-              status: { type: "string", enum: ["confirmed", "mismatch"] },
-              matching_event: { type: "string" },
-              transaction: { type: "string", pattern: "^0x[0-9a-fA-F]{64}$" },
-              block: { type: "integer" }, finalized_height: { type: "integer" },
-              verification_id: { type: "string", pattern: "^[0-9a-f]{64}$" }
-            }, required: ["status", "transaction", "block", "finalized_height", "verification_id"] }
-          }, required: ["type", "example"] }
+          output: { type: "object", properties: { type: { type: "string" }, example: { type: "object" } }, required: ["type"] }
         }, required: ["input"] }
     } }
   };
