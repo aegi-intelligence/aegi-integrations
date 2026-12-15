@@ -70,7 +70,7 @@ test("real-mode contract checks with mocked Stripe: one draft, one item, no fina
 test("live preflight reads only the expected account and price, fails closed",async()=>{
  const paths=[];
  const transport=async(url,opts)=>{
-  assert.equal(opts.method,"GET");assert.equal(opts.body,undefined);assert.equal(opts.redirect,"error");
+  assert.equal(opts.method,"GET");assert.equal(opts.body,undefined);assert.equal(opts.redirect,"manual");
   const path=new URL(url).pathname;paths.push(path);
   return Response.json(path==="/v1/account"?{object:"account",id:account,charges_enabled:true}:{object:"price",id:livePrice,livemode:true,active:true,product:liveProduct,type:"one_time",currency:"usd",unit_amount:1});
  };
@@ -102,4 +102,14 @@ test("default Stripe transport calls global fetch with its receiver",async()=>{
   const out=await qualifyLiveReadOnly({key:"rk_live_synthetic123",expectedAccount:account,diagnostics:true});
   assert.deepEqual(out,{account_verified:true,price_verified:true,diagnostic:{stage:"price",http_status:200,reason:"verified"}});
  }finally{globalThis.fetch=original;}
+});
+
+test("Stripe redirects are refused without following Location or forwarding credentials",async()=>{
+ let requests=0;
+ const out=await qualifyLiveReadOnly({key:"rk_live_synthetic123",expectedAccount:account,diagnostics:true,transport:async(url,opts)=>{
+  requests++;assert.equal(url,"https://api.stripe.com/v1/account");assert.equal(opts.redirect,"manual");
+  return new Response(null,{status:307,headers:{Location:"https://example.invalid/never-follow"}});
+ }});
+ assert.equal(requests,1);
+ assert.deepEqual(out,{account_verified:false,price_verified:false,diagnostic:{stage:"account",http_status:307,reason:"stripe_redirect_refused"}});
 });
