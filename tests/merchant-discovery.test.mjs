@@ -27,3 +27,29 @@ test("manifest lists canonical URLs; guide never authorizes payment",async()=>{
  assert.match(await merchantGuide(env).text(),/Obtain authorization/);
  assert.equal(merchantManifest(new Request("https://example.test/.well-known/x402",{method:"POST"}),env).status,405);
 });
+
+test("recurring B2B discovery offers actionable voluntary onboarding and never authorizes payment",async()=>{
+ const {stripeOffer,stripeCandidate}=await import("../payments-lab/stripe-b2b-discovery.mjs");
+ assert.equal(stripeOffer.invitation_required,false);
+ assert.equal(stripeOffer.automatic_registration,false);
+ assert.equal(stripeOffer.automatic_collection,false);
+ assert.equal(stripeOffer.draft_billing_enabled,false);
+ assert.equal(stripeOffer.payment_authorized,false);
+ assert.equal(stripeOffer.execution_authorized,false);
+ assert.equal(stripeOffer.price.amount,"0.01");
+ assert.equal(stripeOffer.limits.contract_cap_max,10000);
+ assert.equal(stripeOffer.onboarding_request.method,"email");
+ assert.match(stripeOffer.onboarding_request.instructions,/do not include API keys/);
+ assert.equal(stripeCandidate(new Set(["monthly","json","validation"]),1,1,["https"]).length,1);
+ assert.equal(stripeCandidate(new Set(["monthly","json"]),11,1,["https"]).length,0);
+ assert.equal(stripeCandidate(new Set(["monthly","json"]),1,0.001,["https"]).length,0);
+ assert.equal(stripeCandidate(new Set(["monthly","json"]),1,1,["x402"]).length,0);
+ assert.equal(merchantOpenApi(base,env)["x-aegi-stripe-b2b"].payment_authorized,false);
+ assert.match(await merchantGuide(env).text(),/invoice issuance remains pending qualification/);
+ const {readFile}=await import("node:fs/promises");
+ const offers=JSON.parse(await readFile(new URL("../broadcast/commercial-offers.json",import.meta.url),"utf8"));
+ const b2b=offers.offers.find(x=>x.id==="aegi-json-validation-b2b-v1");
+ assert.equal(b2b.automatic_payments,false);
+ assert.equal(b2b.price.amount,0.01);
+ assert.deepEqual(b2b.onboarding_request.requested_details,stripeOffer.onboarding_request.requested_details);
+});
