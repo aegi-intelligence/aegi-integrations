@@ -1,15 +1,16 @@
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
-import {stripeClient,assertCustomer,makeDraft,qualifyLiveReadOnly} from "./pilot-invoice.mjs";
+import {stripeClient,assertCustomer,makeDraft,qualifyLiveReadOnly,reconcileInvoiceReadOnly} from "./pilot-invoice.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
-const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft)$/;
+const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft|reconcile)$/;
 const configChecks=e=>{
  let bindingsValid=false;
  try{const b=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"null");bindingsValid=!!b&&typeof b==="object"&&!Array.isArray(b)&&Object.keys(b).length<=20&&Object.entries(b).every(([k,v])=>/^cus_[A-Za-z0-9]{1,128}:\d{4}-(?:0[1-9]|1[0-2])$/.test(k)&&typeof v==="string"&&hex.test(v)&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST));}catch{}
  return {admin_digest_valid:typeof e.AEGI_LIVE_ADMIN_DIGEST==="string"&&hex.test(e.AEGI_LIVE_ADMIN_DIGEST),stripe_key_format_valid:typeof e.AEGI_LIVE_STRIPE_KEY==="string"&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY),account_configured:e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi",client_registry_valid:bindingsValid,journal_bound:!!e.AEGI_LIVE_JOURNAL};
 };
-const enabled=e=>e.AEGI_LIVE_ENABLED==="1"&&hex.test(e.AEGI_LIVE_ADMIN_DIGEST??"")&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY??"")&&e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi";
+const configured=e=>hex.test(e.AEGI_LIVE_ADMIN_DIGEST??"")&&/^rk_live_[A-Za-z0-9_]{8,256}$/.test(e.AEGI_LIVE_STRIPE_KEY??"")&&e.AEGI_LIVE_ACCOUNT_ID==="acct_1Ulr2KCedOwulQvi";
+const enabled=e=>e.AEGI_LIVE_ENABLED==="1"&&configured(e);
 function binding(e,customer,period){try{const bindings=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"{}");if(!bindings||typeof bindings!=="object"||Array.isArray(bindings)||Object.keys(bindings).length>20)return null;const v=bindings[customer+":"+period];return hex.test(v??"")&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST)?v:null;}catch{return null;}}
 const tokenOf=r=>/^Bearer [A-Za-z0-9_-]{32,256}$/.test(r.headers.get("authorization")??"")?r.headers.get("authorization").slice(7):"";
 async function body(r){
@@ -25,7 +26,7 @@ export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
  async fetch(r){
   const e=this.env,m=new URL(r.url).pathname.match(route);
-  if(!enabled(e)||!m||r.method!=="POST")return reply(503,{error:"pilot unavailable"});
+  if(!m||r.method!=="POST"||!(m[3]==="reconcile"?configured(e):enabled(e)))return reply(503,{error:"pilot unavailable"});
   const [,customer,period,op]=m,token=tokenOf(r);
   if(!token)return reply(401,{error:"not authorized"});
   try{
@@ -49,6 +50,11 @@ export class AegiLivePilotJournal extends DurableObject{
    if(!c||c.customer!==customer||c.period!==period)return reply(404,{error:"contract not found"});
    if(op==="stop"){this.ledger.stop();return reply(200,{enabled:false});}
    if(op==="usage")return reply(200,{customer,period,count:this.ledger.count(),cap:c.cap,unit_minor:1,currency:"usd",enabled:c.enabled===1,invoice_id:this.ledger.batch?.invoice_id??null});
+   if(op==="reconcile"){
+    if(!this.ledger.batch?.invoice_id||!this.ledger.batch?.item_id)return reply(404,{error:"sealed invoice not found"});
+    const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+    return reply(200,await reconcileInvoiceReadOnly({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
+   }
    if(op==="draft"){
     if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
     if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice; manual waiver or agreed carryover required"});
@@ -70,7 +76,7 @@ export default {async fetch(r,e){
   return reply(checks.account_verified&&checks.price_verified?200:503,{...checks,read_only:true,collection_enabled:false});
  }
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
- if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
+ if(!(m[3]==="reconcile"?configured(e):enabled(e))||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
  // Reject unauthenticated traffic at the edge before allocating a journal.
  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
  const tokenDigest=await digest(token);
