@@ -1,0 +1,55 @@
+{
+  "name": "aegi-stripe-sandbox",
+  "main": "stripe-sandbox-worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AEGI_STRIPE_SANDBOX_JOURNAL",
+        "class_name": "AegiStripeSandboxJournal"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "stripe-sandbox-v1",
+      "new_sqlite_classes": [
+        "AegiStripeSandboxJournal"
+      ]
+    }
+  ],
+  "vars": {
+    "AEGI_STRIPE_SANDBOX_ONLY": "1",
+    "AEGI_ENABLE_MAINNET_SETTLEMENT": "0",
+    "AEGI_ENABLE_MPP_MAINNET": "0",
+    "AEGI_STRIPE_DRAFT_BILLING": "0",
+    "AEGI_STRIPE_MONTHLY_DRAFT": "0",
+    "AEGI_STRIPE_SANDBOX_FINALIZE": "0",
+    "AEGI_STRIPE_SANDBOX_WEBHOOK": "0",
+    "AEGI_STRIPE_QUALIFICATION": "0"
+  },
+  "keep_vars": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 0.1,
+      "persist": true
+    },
+    "traces": {
+      "enabled": false
+    },
+    "issues": {
+      "enabled": false
+    }
+  },
+  "triggers": {
+    "crons": [
+      "0 2 2 * *"
+    ]
+  }
+}
