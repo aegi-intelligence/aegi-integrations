@@ -4,6 +4,9 @@ on:
     paths:
       - 'payments-lab/cdp-facilitator*'
       - 'payments-lab/cdp-auth-probe*'
+      - 'payments-lab/cdp-journal-adapter.mjs'
+      - 'tests/cdp-journal-integration.test.mjs'
+      - 'x402-worker.mjs'
       - 'radar/private-dashboard.mjs'
       - 'worker.mjs'
       - '.github/workflows/cdp-facilitator-pilot.yml'
@@ -20,4 +23,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test payments-lab/cdp-facilitator.test.mjs payments-lab/cdp-auth-probe.test.mjs
+      - run: node --test payments-lab/cdp-facilitator.test.mjs payments-lab/cdp-auth-probe.test.mjs tests/cdp-journal-integration.test.mjs
