@@ -26,3 +26,21 @@ jobs:
         run: |
           unset AGENT_URI
           if python main.py; then exit 1; fi
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: fetch-bridge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - name: Verify installed SDK imports without initialization
+        run: python -c "from agentverse_sdk.a2a import init; from a2a.helpers import new_text_message"
+      - run: python -m unittest -v test_runtime
