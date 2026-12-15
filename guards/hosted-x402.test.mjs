@@ -109,7 +109,7 @@ test("invalid direct input never invokes verification, settlement or journal res
  const {env,counts,db}=fixture(t,{bell:true});
  const p=proof();p.resource.url=direct.href;
  for(const [body,signature,key,code] of [
-   [{},null,null,"records_array_required"],
+   [{},p,null,"records_array_required"],
    [{records:[{id:"x"}]},p,null,"required_fields_array_required"],
    [{...directBatch,strictMode:false},p,null,"unsupported_top_level_field"],
    [{},null,"a".repeat(64),"records_array_required"]
