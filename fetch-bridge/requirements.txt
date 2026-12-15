@@ -1,3 +1,4 @@
-# Candidate version from the existing Agentverse onboarding script; qualify before activation.
+# Versions observed in initial runtime qualification; HTTP server extra required.
 agentverse-sdk[a2a]==0.2.1
-uvicorn
+a2a-sdk[http-server]==1.4.1
+uvicorn==0.57.0
