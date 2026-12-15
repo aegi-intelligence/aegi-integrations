@@ -154,3 +154,14 @@ test("Stripe BELL is live-only, verified-order-only, and at most one send across
  assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,1);
  reservations.clear();fail=true;assert.equal((await h.fetch(await event(),e)).status,200);assert.equal((await h.fetch(await event(),e)).status,200);assert.equal(messages.length,2);
 });
+
+test("BELL health diagnostics reveal only booleans and isolate configuration failure",async()=>{
+ const live={...env,DELIVERY_MODE:"live",STRIPE_READ_KEY_LIVE:"rk_live_synthetic",STRIPE_WEBHOOK_SECRET_LIVE:"whsec_liveSynthetic",STRIPE_LINK_ID_LIVE:"plink_live",STRIPE_PRICE_ID_LIVE:"price_live",BELL_ENABLED_LIVE:"1",TELEGRAM_BOT_TOKEN:"123456:synthetic",TELEGRAM_CHAT_ID:"123456"};
+ const h=createHandler(async()=>assert.fail("health must not call network"));
+ for(const [patch,checks] of [[{},[true,true,true]],[{BELL_ENABLED_LIVE:undefined},[false,true,true]],[{TELEGRAM_BOT_TOKEN:"synthetic-invalid"},[true,false,true]],[{TELEGRAM_CHAT_ID:"invalid-synthetic-chat"},[true,true,false]]]){
+  const r=await h.fetch(new Request("https://example.test/health"),{...live,...patch});const b=await r.json();
+  assert.deepEqual(b.bell_checks,{flag_enabled:checks[0],token_format_valid:checks[1],chat_id_format_valid:checks[2]});
+  assert.equal(b.bell_enabled,checks.every(Boolean));assert.equal(b.enabled,true);
+  assert.ok(!JSON.stringify(b).includes("synthetic"));
+ }
+});
