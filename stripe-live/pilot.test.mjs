@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {PilotLedger,digest} from "./pilot-ledger.mjs";
-import {makeDraft,stripeClient,assertCustomer,livePrice,liveProduct,qualifyLiveReadOnly} from "./pilot-invoice.mjs";
+import {makeDraft,stripeClient,assertCustomer,livePrice,liveProduct,qualifyLiveReadOnly,reconcileInvoiceReadOnly} from "./pilot-invoice.mjs";
 const token="synthetic-pilot-token-12345678901234567890",customer="cus_fixture123",account="acct_fixture123";
 function fixture(){
  const db=new DatabaseSync(":memory:");const sql={exec(q,...args){const rows=db.prepare(q).all(...args);return {toArray:()=>rows}}};
@@ -112,4 +112,26 @@ test("Stripe redirects are refused without following Location or forwarding cred
  }});
  assert.equal(requests,1);
  assert.deepEqual(out,{account_verified:false,price_verified:false,diagnostic:{stage:"account",http_status:307,reason:"stripe_redirect_refused"}});
+});
+
+test("reconciliation is GET-only, binds the invoice to the sealed ledger, and distinguishes invoice paid from cash",async()=>{
+ const f=fixture();try{
+  f.ledger.enroll({customer,period:"2026-11",token_digest:await digest(token),agreement_digest:"a".repeat(64),cap:100});
+  for(let i=1;i<=100;i++)await f.consume(i);
+  f.move("2026-12-01T00:00:00Z");
+  const batch=await f.ledger.seal();
+  let requests=0;
+  const invoice={object:"invoice",id:"in_fixture123",livemode:true,customer,currency:"usd",metadata:{aegi_batch:batch.batch_digest,aegi_purpose:"live_b2b_draft_v1"},collection_method:"send_invoice",status:"open",subtotal:100,total:120,amount_due:120,amount_paid:0,amount_remaining:120,lines:{has_more:false,data:[{amount:100,quantity:100,currency:"usd",livemode:true,pricing:{price_details:{price:livePrice}},parent:{invoice_item_details:{invoice_item:"ii_fixture123"}}}]}};
+  const call=async(path,params)=>{requests++;assert.equal(params,undefined);if(path==="/account")return {object:"account",id:account,charges_enabled:true};if(path==="/customers/"+customer)return {object:"customer",id:customer,livemode:true};assert.equal(path,"/invoices/in_fixture123");return structuredClone(invoice);};
+  const reconcile=()=>reconcileInvoiceReadOnly({ledger:f.ledger,call,expectedAccount:account});
+  await assert.rejects(reconcile(),/no qualified/);assert.equal(requests,0);
+  f.sql.exec("UPDATE batch SET invoice_id=?,item_id=? WHERE singleton=1",invoice.id,"ii_fixture123");
+  const open=await reconcile();assert.equal(open.stripe_reports_paid,false);assert.equal(open.amount_remaining_minor,120);
+  invoice.status="paid";invoice.amount_paid=120;invoice.amount_remaining=0;
+  const paid=await reconcile();assert.equal(paid.stripe_reports_paid,true);assert.equal(paid.cash_receipt_verified,false);assert.equal(paid.bank_payout_verified,false);assert.equal(paid.notification_sent,false);
+  invoice.amount_remaining=1;await assert.rejects(reconcile(),/inconsistent/);invoice.amount_remaining=0;
+  invoice.metadata.aegi_batch="wrong";await assert.rejects(reconcile(),/mismatch/);invoice.metadata.aegi_batch=batch.batch_digest;
+  invoice.lines.data[0].pricing.price_details.price="price_wrong";await assert.rejects(reconcile(),/mismatch/);
+  assert.equal(f.ledger.count(),100);assert.equal(f.ledger.batch.invoice_id,invoice.id);
+ }finally{f.db.close();}
 });
