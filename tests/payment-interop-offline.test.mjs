@@ -61,7 +61,7 @@ for (const path of ["/validate-json","/verify-transfer"]) {
 }
 test("signed GET discovery never invokes the journal",async()=>{
   const r=await verifyTransfer(req("/validate-json","GET",{"PAYMENT-SIGNATURE":"synthetic-proof"}),env);
-  assert.equal(r.status,402);cors(r);
+  assert.equal(r.status,402);cors(r);assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
 });
 test("missing recipient is fail-closed and browser-readable",async()=>{
   const r=await verifyTransfer(req("/validate-json","POST",{},"{}"),{});
@@ -92,11 +92,11 @@ test("HTTP client cannot control attempt ID; MCP internal ID is retained",async(
 
 // Invalid purchase inputs must not get a payment challenge. GET discovery remains intact.
 for(const [label,body,code,status] of [
- ["empty batch","{}","records_array_required",400],
+ ["empty batch",JSON.stringify({records:[],requiredFields:["id"]}),"records_count_out_of_range",400],
  ["unsupported options",JSON.stringify({...batch,strictMode:false}),"unsupported_top_level_field",400],
  ["missing requiredFields",JSON.stringify({records:batch.records}),"required_fields_array_required",400],
  ["malformed JSON","{","invalid_json",400],
- ["no body",undefined,"json_body_required",400],
+ ["non-object","null","expected_object",400],
  ["duplicate names",JSON.stringify({...batch,requiredFields:["id","id"]}),"duplicate_required_field_name",400],
  ["too many records",JSON.stringify({...batch,records:Array(11).fill({id:"x"})}),"records_count_out_of_range",400],
  ["oversized body",JSON.stringify({...batch,records:[{id:"x".repeat(4096)}]}),"body_too_large",413]
@@ -113,4 +113,16 @@ test("unsigned direct POST with malformed recovery key is rejected",async()=>{
 test("a valid batch with missing record fields remains eligible for a paid FAIL verdict",async()=>{
  const r=await verifyTransfer(req("/validate-json","POST",{},JSON.stringify({records:[{}],requiredFields:["id"]})),env);
  assert.equal(r.status,402);assert.equal(decode(r.headers.get("payment-required")).accepts[0].amount,"10000");
+});
+
+for(const [label,body] of [["bodyless",undefined],["empty string",""],["empty JSON","{}"]])test("unsigned "+label+" POST preserves scanner discovery, not purchase",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{"Content-Type":"application/json"},body),env);
+ assert.equal(r.status,402);cors(r);assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
+ assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);const terms=decode(r.headers.get("PAYMENT-REQUIRED"));
+ assert.match(terms.error,/Discovery only/);assert.equal(terms.accepts[0].amount,"10000");
+ assert.deepEqual(terms,await r.json());
+});
+test("operational valid POST is not marked as scanner discovery",async()=>{
+ const r=await verifyTransfer(req("/validate-json","POST",{},JSON.stringify(batch)),env);
+ assert.equal(r.status,402);assert.equal(r.headers.get("AEGI-Discovery-Only"),null);
 });
