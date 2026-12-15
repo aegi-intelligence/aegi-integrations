@@ -1,0 +1,80 @@
+name: x402 purchase preflight release qualification
+on:
+  pull_request:
+    paths:
+      - x402-worker.mjs
+      - .github/workflows/x402-preflight-release.yml
+  push:
+    branches: [main]
+    paths:
+      - x402-worker.mjs
+      - .github/workflows/x402-preflight-release.yml
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  unsigned-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact deployment without signing or settling
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const production=process.env.GITHUB_EVENT_NAME==='push';
+          const origin='https://aegi-integrations.malglaivecyril.workers.dev';
+          async function endpoint(){
+            if(production)return origin;
+            assert.match(process.env.PR,/^[0-9]+$/);
+            const res=await fetch('https://api.github.com/repos/aegi-intelligence/aegi-integrations/issues/'+process.env.PR+'/comments?per_page=100',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000)});
+            assert.equal(res.status,200);
+            for(const c of await res.json()){
+              if(c.user?.login!=='cloudflare-workers-and-pages[bot]')continue;
+              const encoded=c.body.match(/\[cloudflare-bot-data\]: #([A-Za-z0-9+/=]+)/)?.[1];if(!encoded)continue;
+              const data=JSON.parse(Buffer.from(encoded,'base64'));
+              if(data.worker_name!=='aegi-integrations')continue;
+              for(const row of data.rows??[]){
+                if(row.commit_hash!==process.env.HEAD||row.status!=='Deployed')continue;
+                for(const u of row.deployment_urls??[])if(/^https:\/\/[a-z0-9-]+-aegi-integrations\.malglaivecyril\.workers\.dev\/?$/.test(u))return u.replace(/\/$/,'');
+              }
+            }
+            throw Error('Exact-head Cloudflare preview not yet available');
+          }
+          async function probe(){
+            const base=await endpoint();
+            const call=(path,options={})=>fetch(base+path,{...options,redirect:'error',headers:{'User-Agent':'AEGI-controlled-preflight-release/1.0',...options.headers},signal:AbortSignal.timeout(10000)});
+            const post=(path,body)=>call(path,{method:'POST',headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body})});
+            const doc=await call('/openapi.json');assert.equal(doc.status,200);
+            const api=await doc.json();
+            const example=api.paths['/validate-json'].post.requestBody.content['application/json'].example;
+            assert.ok(example.records.length>0&&example.requiredFields.length>0);
+            for(const r of [await call('/validate-json'),await post('/validate-json'),await post('/validate-json','{}')]){
+              assert.equal(r.status,402);assert.equal(r.headers.get('aegi-discovery-only'),'true');
+              const terms=JSON.parse(atob(r.headers.get('payment-required')));
+              assert.match(terms.error,/Discovery only/);assert.equal(terms.x402Version,2);
+              assert.ok(terms.extensions.bazaar.info.input.body.records.length);
+              assert.equal(r.headers.get('payment-response'),null);
+            }
+            for(const [input,code] of [[{records:example.records},'required_fields_array_required'],[{...example,strictMode:false},'unsupported_top_level_field']]){
+              const r=await post('/validate-json',JSON.stringify(input));assert.equal(r.status,400);
+              assert.equal(r.headers.get('payment-required'),null);assert.equal(r.headers.get('payment-response'),null);
+              const data=await r.json();assert.equal(data.input_error,code);assert.equal(data.payment_authorized,false);
+            }
+            const valid=await post('/validate-json',JSON.stringify(example));assert.equal(valid.status,402);
+            assert.equal(valid.headers.get('aegi-discovery-only'),null);assert.equal(valid.headers.get('payment-response'),null);
+            const terms=JSON.parse(atob(valid.headers.get('payment-required')));
+            assert.ok(terms.accepts.some(a=>a.amount===(production?'10000':'1000')&&a.network===(production?'eip155:8453':'eip155:84532')));
+            assert.equal((await call('/.well-known/aegi-beacon.json')).status,200);
+            const transfer=await post('/verify-transfer',JSON.stringify(api.paths['/verify-transfer'].post.requestBody.content['application/json'].example));
+            assert.equal(transfer.status,402);assert.equal(transfer.headers.get('payment-response'),null);
+            console.log('PREFLIGHT QUALIFIED',production?'production':'exact preview',base,'discovery preserved, invalid input rejected, valid terms verified, zero signed payments');
+          }
+          for(let i=0;;i++){try{await probe();break;}catch(e){if(i>=9)throw e;console.log('Awaiting qualification:',e.message);await new Promise(r=>setTimeout(r,15000));}}
+          JS
