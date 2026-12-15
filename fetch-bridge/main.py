@@ -38,7 +38,7 @@ def build_app():
     card = AgentCard(
         name="AEGI Intelligence",
         description="Free discovery and safe purchase guidance for deterministic JSON and finalized USDC transfer verification. Paid execution is external.",
-        supported_interfaces=[AgentInterface(protocol_binding="JSONRPC", url="http://localhost:9999")],
+        supported_interfaces=[AgentInterface(protocol_binding="JSONRPC", protocol_version="1.0", url="http://localhost:9999")],
         version="0.1.0",
         default_input_modes=["text"],
         default_output_modes=["text"],
