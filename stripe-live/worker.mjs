@@ -1,3 +1,4 @@
+import {authorizeEnrollment} from "./enrollment-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
@@ -58,6 +59,21 @@ export class AegiLivePilotJournal extends DurableObject{
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
  if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
+ if(r.method==="POST"&&path==="/v1/enrollment/authorize"){
+  // No buyer-supplied evidence is trusted. The private verifier binding is not provisioned by this release.
+  if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"||!e.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"verified enrollment unavailable",payment_authorized:false});
+  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
+  try{
+   const input=JSON.parse(await body(r));
+   if(!input||Object.keys(input).some(k=>!["proposal"].includes(k))||input.proposal?.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
+   const subject=await digest(token);
+   const ok=await authorizeEnrollment({proposal:input.proposal,subject,verify:async({proposal,subject})=>{
+    const response=await e.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal,subject})});
+    if(!response.ok)throw Error("verification unavailable");return response.json();
+   }});
+   return reply(ok?200:403,{status:ok?"eligible_for_enrollment":"authorization_not_verified",customer_created:false,payment_authorized:false,execution_authorized:false});
+  }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
+ }
  if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
   try{
    const input=JSON.parse(await body(r));
