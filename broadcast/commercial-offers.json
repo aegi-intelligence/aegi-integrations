@@ -111,7 +111,7 @@
       "id": "aegi-json-validation-b2b-v1",
       "name": "AEGI JSON Integrity Validation — Stripe B2B",
       "kind": "hosted_validation",
-      "availability": "open_onboarding_request",
+      "availability": "check_live_status",
       "status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/health",
       "onboarding": "aegi.intelligence@proton.me",
       "price": {
@@ -124,11 +124,11 @@
       "limitations": [
         "max 10 records per validation",
         "4096 bytes",
-        "prior contract and agreed cap required",
-        "invoice issuance pending qualification; verify live status",
-        "no autonomous enrollment or automatic collection"
+        "explicit payer consent and agreed cap required",
+        "check live status before setup; minimum monthly collection USD 0.50",
+        "no automatic renewal"
       ],
-      "checkout": "Any interested B2B customer may contact AEGI for contract approval without prior invitation; status endpoint is read-only and does not authorize payment",
+      "checkout": "Self-service Stripe Checkout where enabled; no invitation. Complete payer consent and confirm the session before usage.",
       "automatic_payments": false,
       "invitation_required": false,
       "limits": {
@@ -136,17 +136,13 @@
         "contract_cap_max": 10000,
         "period": "UTC calendar month"
       },
-      "onboarding_request": {
-        "method": "email",
-        "subject": "AEGI B2B — JSON validation",
-        "requested_details": [
-          "Business or organization name",
-          "Expected monthly validation volume",
-          "Intended integration or workflow",
-          "Billing country"
-        ],
-        "instructions": "Request approval voluntarily. Do not send API keys, personal records or JSON payloads. Contract approval and live status check precede usage."
-      }
+      "contract_terms_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/contract-terms",
+      "prepare_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/prepare",
+      "setup_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/setup",
+      "setup_status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/setup-status",
+      "automatic_registration_supported": true,
+      "automatic_collection_supported": true,
+      "status_authority": "status_url"
     }
   ],
   "automatic_payments": false

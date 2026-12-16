@@ -31,27 +31,33 @@ test("manifest lists canonical URLs; guide never authorizes payment",async()=>{
 test("recurring B2B discovery offers actionable voluntary onboarding and never authorizes payment",async()=>{
  const {stripeOffer,stripeCandidate}=await import("../payments-lab/stripe-b2b-discovery.mjs");
  assert.equal(stripeOffer.invitation_required,false);
- assert.equal(stripeOffer.automatic_registration,false);
- assert.equal(stripeOffer.automatic_collection,false);
- assert.equal(stripeOffer.draft_billing_enabled,false);
+ assert.equal(stripeOffer.automatic_registration_supported,true);
+ assert.equal(stripeOffer.automatic_collection_supported,true);
+ assert.equal(stripeOffer.automatic_renewal,false);
+ assert.equal(stripeOffer.availability,"check_live_status");
  assert.equal(stripeOffer.payment_authorized,false);
  assert.equal(stripeOffer.execution_authorized,false);
  assert.equal(stripeOffer.price.amount,"0.01");
  assert.equal(stripeOffer.limits.contract_cap_max,10000);
- assert.equal(stripeOffer.onboarding_request.method,"email");
- assert.match(stripeOffer.onboarding_request.instructions,/do not include API keys/);
+ assert.equal(stripeOffer.onboarding_steps.status.required_field,"checkout_enabled");
+ assert.equal(stripeOffer.onboarding_steps.status.required_value,true);
+ assert.match(stripeOffer.onboarding_steps.setup.url,/\/v1\/enrollment\/setup$/);
+ assert.match(stripeOffer.onboarding_steps.confirm.url,/\/v1\/enrollment\/setup-status$/);
  assert.equal(stripeCandidate(new Set(["monthly","json","validation"]),1,1,["https"]).length,1);
  assert.equal(stripeCandidate(new Set(["monthly","json"]),11,1,["https"]).length,0);
  assert.equal(stripeCandidate(new Set(["monthly","json"]),1,0.001,["https"]).length,0);
  assert.equal(stripeCandidate(new Set(["monthly","json"]),1,1,["x402"]).length,0);
  assert.equal(merchantOpenApi(base,env)["x-aegi-stripe-b2b"].payment_authorized,false);
- assert.match(await merchantGuide(env).text(),/invoice issuance remains pending qualification/);
+ assert.match(await merchantGuide(env).text(),/If checkout_enabled is true/);
  const {readFile}=await import("node:fs/promises");
  const offers=JSON.parse(await readFile(new URL("../broadcast/commercial-offers.json",import.meta.url),"utf8"));
  const b2b=offers.offers.find(x=>x.id==="aegi-json-validation-b2b-v1");
  assert.equal(b2b.automatic_payments,false);
  assert.equal(b2b.price.amount,0.01);
- assert.deepEqual(b2b.onboarding_request.requested_details,stripeOffer.onboarding_request.requested_details);
+ assert.equal(b2b.setup_url,stripeOffer.onboarding_steps.setup.url);
+ assert.equal(b2b.setup_status_url,stripeOffer.onboarding_steps.confirm.url);
+ assert.equal(b2b.contract_terms_url,stripeOffer.onboarding_steps.terms.url);
+ assert.equal(b2b.automatic_registration_supported,true);
 });
 
  test("native MPP metadata is live-gated and does not change x402",()=>{
