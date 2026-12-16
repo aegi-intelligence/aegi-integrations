@@ -1,4 +1,4 @@
-import {readCompletedSetup} from "./checkout-acquisition.mjs";
+import {acquireSetup,readCompletedSetup} from "./checkout-acquisition.mjs";
 import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
 import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
@@ -51,6 +51,20 @@ export class AegiLivePilotJournal extends DurableObject{
  }
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
+  if(path==="/internal/consent/checkout-complete"){
+   if(r.method!=="POST"||!enabled(e)||e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"checkout unavailable"});
+   try{
+    const token=tokenOf(r),input=JSON.parse(await body(r)),subject=await digest(token),cap=input.cap,period=new Date().toISOString().slice(0,7);
+    if(!token||equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(403,{error:"invalid proposal"});
+    const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
+    const proposalDigest=await digest(JSON.stringify(proposal));
+    const proof=await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap});
+    if(!proof.termsAccepted||!proof.paymentMethodAuthorized)return reply(403,{error:"explicit consent required"});
+    const proofDigest=await digest(JSON.stringify(["checkout-consent-v1",input.session,proposalDigest,proof.customer,proof.setupIntent,proof.paymentMethod]));
+    await this.ctx.storage.put("checkout-consent:"+subject+":"+period,{...proof,proofDigest,recordedAt:Date.now()});
+    return reply(200,{consent_recorded:true,payment_method_authorized:true,spending_authority_verified:false,execution_authorized:false});
+   }catch{return reply(409,{error:"consent not confirmed"});}
+  }
   if(path==="/internal/consent/alarm-evidence"){
    if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
    try{const input=JSON.parse(await body(r));const record=this.registry.read(input.subject,input.period);
@@ -186,8 +200,9 @@ export default {async fetch(r,e){
    if(equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
    const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
    const proposalDigest=await digest(JSON.stringify(proposal));
-   if(path.endsWith("/setup-status"))return reply(200,await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap}));
-   return reply(503,{error:"setup issuance requires authenticated payer enrollment"});
+   if(path.endsWith("/setup-status"))return e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+period).fetch(new Request("https://internal/internal/consent/checkout-complete",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(input)}));
+   if(e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"Stripe terms configuration not verified"});
+   return reply(200,await acquireSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,subject,proposalDigest,period,cap,successUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/complete",cancelUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/cancel"}));
   }catch{return reply(409,{error:"payment setup not confirmed"});}
  }
  if(r.method==="GET"&&["/enrollment/complete","/enrollment/cancel"].includes(path))return reply(200,{status:path.endsWith("/complete")?"return_received_verify_setup_status":"cancelled",payment_authorized:false});
