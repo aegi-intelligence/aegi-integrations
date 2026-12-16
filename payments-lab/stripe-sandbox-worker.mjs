@@ -1,4 +1,6 @@
 import {AegiConsentRegistry} from "./enrollment-verifier-sandbox-worker.mjs";
+import {ConsentRegistry} from "./enrollment-consent-registry.mjs";
+import {verifyStripeSetup} from "./stripe-enrollment-evidence.mjs";
 import {financialGate} from "./stripe-financial-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson,verdict} from "../x402-worker.mjs";
@@ -29,6 +31,10 @@ export class AegiStripeSandboxJournal extends DurableObject {
  async consentEvidence(request){
   if(this.ctx.id.name!=="sandbox-consent-v1")return reply(403,{error:"wrong registry instance"});
   return new AegiConsentRegistry(this.ctx,this.env).fetch(request);
+ }
+ async readConsentRecord(query){
+  if(this.ctx.id.name!=="sandbox-consent-v1")return null;
+  return new ConsentRegistry(this.ctx.storage.sql).read(query)??null;
  }
  async runMonthlyDraft(scheduledTime){
   const env=this.env;if(!billingEnabled(env)||env.AEGI_STRIPE_MONTHLY_DRAFT!=="1")return {status:"disabled"};
@@ -105,9 +111,16 @@ export class AegiStripeSandboxJournal extends DurableObject {
     if(request.method!=="POST")return reply(405,{error:"POST required"});
     const auth=request.headers.get("authorization")??"";
     if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST))return reply(401,{error:"authorization required"});
-    if(!env.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"financial verifier unavailable"});
+    if(!isolated&&!env.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"financial verifier unavailable"});
     const subject=await digest(auth.slice(7)),period=new Date().toISOString().slice(0,7);
     const ok=await financialGate({subject,customer:env.AEGI_STRIPE_TEST_CUSTOMER_ID,period,cap:1000,verify:async evidence=>{
+     if(isolated){
+      if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")throw Error("sandbox isolation required");
+      const record=await env.AEGI_STRIPE_SANDBOX_JOURNAL.getByName("sandbox-consent-v1").readConsentRecord(evidence);
+      if(!record||record.subject!==subject||record.customer!==consentTestCustomer||record.period!==period||record.cap!==1000||record.revoked!==false||record.contractAccepted!==true||record.spendingAuthority!==true||record.expiresAt<=Date.now())throw Error("consent unavailable");
+      if(!await verifyStripeSetup({apiKey:env.AEGI_STRIPE_TEST_KEY,customer:record.customer,setupIntent:record.setupIntent,paymentMethod:record.paymentMethod}))throw Error("Stripe authorization not verified");
+      return {...record,account:"acct_1UloKQCnCaV0JdY4",livemode:false,paymentMethodAuthorized:true};
+     }
      const response=await env.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(evidence)});
      if(!response.ok)throw Error("verification unavailable");
      return response.json();
