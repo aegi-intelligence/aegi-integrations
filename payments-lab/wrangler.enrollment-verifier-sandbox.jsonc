@@ -6,5 +6,21 @@
   "preview_urls": false,
   "observability": {
     "enabled": true
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AEGI_CONSENT_REGISTRY",
+        "class_name": "AegiConsentRegistry"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "consent-v1",
+      "new_sqlite_classes": [
+        "AegiConsentRegistry"
+      ]
+    }
+  ]
 }
