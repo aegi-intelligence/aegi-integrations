@@ -15,6 +15,7 @@ async function body(r){
  const bytes=new Uint8Array(total);let n=0;for(const c of chunks){bytes.set(c,n);n+=c.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
+const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",automatic_registration:false,payment_authorized:false};
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
@@ -56,6 +57,7 @@ export class AegiLivePilotJournal extends DurableObject{
 }
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
+ if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
  if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
