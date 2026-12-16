@@ -8,7 +8,7 @@ export async function acquireSetup({apiKey,subject,proposalDigest,cap,period,suc
  const metadata={"metadata[aegi_subject]":subject,"metadata[aegi_proposal]":proposalDigest,"metadata[aegi_period]":period,"metadata[aegi_cap]":String(cap)};
  const customer=await call("customers",metadata,"aegi-consent-customer-"+subject+"-"+period);
  if(customer.livemode!==true||!/^cus_[A-Za-z0-9]+$/.test(customer.id??""))throw Error("invalid customer");
- const session=await call("checkout/sessions",{...metadata,mode:"setup",customer:customer.id,currency:"usd","payment_method_types[0]":"card",success_url:successUrl,cancel_url:cancelUrl,"custom_text[submit][message]":"Authorize saving a payment method for AEGI B2B. No charge now. Separate spending authority is required."},"aegi-consent-setup-"+proposalDigest+"-"+subject);
+ const session=await call("checkout/sessions",{...metadata,mode:"setup",customer:customer.id,currency:"usd","allowed_payment_method_types[0]":"card",success_url:successUrl,cancel_url:cancelUrl,"consent_collection[terms_of_service]":"required","custom_text[submit][message]":`AEGI JSON validation: USD 0.01 per completed validation, maximum USD ${(cap/100).toFixed(2)} for ${period} UTC. By accepting you authorize off-session collection of actual usage within this limit and confirm authority to use this payment method. No charge now; no automatic renewal.`},"aegi-consent-setup-"+proposalDigest+"-"+subject);
  if(session.livemode!==true||session.customer!==customer.id||session.mode!=="setup"||!/^cs_live_[A-Za-z0-9]+$/.test(session.id??"")||new URL(session.url).origin!=="https://checkout.stripe.com")throw Error("invalid session");
  return {customer:customer.id,session:session.id,url:session.url,payment_authorized:false,spending_authority_verified:false};
 }
@@ -23,5 +23,5 @@ export async function readCompletedSetup({apiKey,sessionId,subject,proposalDiges
  if(i.id!==s.setup_intent||i.livemode!==true||i.customer!==s.customer||i.status!=="succeeded"||i.usage!=="off_session"||!/^pm_[A-Za-z0-9]+$/.test(i.payment_method??""))throw Error("setup not authorized");
  const p=await get("payment_methods/"+i.payment_method);
  if(p.id!==i.payment_method||p.livemode!==true||p.customer!==s.customer)throw Error("payment method mismatch");
- return {customer:s.customer,setupIntent:i.id,paymentMethod:p.id,subject,proposalDigest,period,cap,paymentMethodAuthorized:true,spendingAuthorityVerified:false};
+ return {customer:s.customer,setupIntent:i.id,paymentMethod:p.id,subject,proposalDigest,period,cap,paymentMethodAuthorized:true,termsAccepted:s.consent?.terms_of_service==="accepted",spendingAuthorityVerified:false};
 }
