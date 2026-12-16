@@ -1,11 +1,11 @@
 import {verifyLiveStripeSetup} from "./stripe-enrollment-evidence.mjs";
 import {livePrice} from "./pilot-invoice.mjs";
-export async function collectAuthorizedBatch({ledger,evidence,apiKey,enabled,fetcher=(...args)=>fetch(...args),clock=Date.now}){
+export async function collectAuthorizedBatch({ledger,evidence,apiKey,enabled,fetcher=(...args)=>globalThis.fetch(...args),clock=Date.now}){
  if(enabled!==true)throw Error("collection disabled");
  const c=ledger.contract,b=ledger.batch,now=clock();
  if(!c||!b||!evidence||evidence.verified!==true||evidence.revoked!==false||evidence.customer!==c.customer||evidence.subject!==c.token_digest||evidence.contractProofDigest!==c.agreement_digest||evidence.period!==c.period||evidence.currency!=="usd"||evidence.expiresAt<=now||!Number.isSafeInteger(evidence.budgetMinor)||!Number.isSafeInteger(b.count)||b.count<50||b.count>c.cap||b.count>evidence.budgetMinor||ledger.count()!==b.count||! /^[a-f0-9]{64}$/.test(b.batch_digest??"")||b.invoice_id||b.item_id)throw Error("unqualified batch");
  if(!await verifyLiveStripeSetup({apiKey,customer:c.customer,setupIntent:evidence.setupIntent,paymentMethod:evidence.paymentMethod,fetcher}))throw Error("payment authorization unavailable");
- const call=async(path,params,suffix)=>{const r=await fetcher("https://api.stripe.com/v1/"+path,{method:params?"POST":"GET",redirect:"error",headers:{Authorization:"Bearer "+apiKey,...(params?{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"aegi-auto-"+b.batch_digest+"-"+suffix}:{})},...(params?{body:new URLSearchParams(params)}:{}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Stripe operation unconfirmed");return r.json();};
+ const call=async(path,params,suffix)=>{const r=await fetcher("https://api.stripe.com/v1/"+path,{method:params?"POST":"GET",redirect:"manual",headers:{Authorization:"Bearer "+apiKey,...(params?{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"aegi-auto-"+b.batch_digest+"-"+suffix}:{})},...(params?{body:new URLSearchParams(params)}:{}),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Stripe operation unconfirmed");return r.json();};
  ledger.sql.exec("CREATE TABLE IF NOT EXISTS automatic_collection (batch TEXT PRIMARY KEY, started INTEGER NOT NULL, invoice TEXT, item TEXT)");
  ledger.sql.exec("INSERT INTO automatic_collection(batch,started) VALUES(?,?) ON CONFLICT(batch) DO NOTHING",b.batch_digest,now);
  const read=()=>ledger.sql.exec("SELECT * FROM automatic_collection WHERE batch=?",b.batch_digest).toArray()[0];
