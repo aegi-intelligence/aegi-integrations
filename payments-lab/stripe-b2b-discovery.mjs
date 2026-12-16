@@ -21,7 +21,9 @@ export function stripeCandidate(terms,count,budget,protocols){
  if(count>10||(budget!==undefined&&budget<0.01))return [];
  const payment=["stripe","fiat","invoice","invoicing","b2b","facture","facturation","card","carte","recurring","recurrent","recurrente","monthly","mensuel","mensuelle","contract","contrat"].filter(t=>terms.has(t));
  const validation=["json","integrity","validation","validate","schema","workflow","data","donnees","agent"].filter(t=>terms.has(t));
- if(!payment.length||!validation.length)return [];
+ const explicitBilling=payment.some(t=>["stripe","fiat","invoice","invoicing","b2b","facture","facturation","card","carte","contract","contrat"].includes(t));
+ if(!validation.length||(!payment.length&&!["json","schema","integrity"].some(t=>terms.has(t))))return [];
+ if(!explicitBilling&&!["json","schema","integrity","validation","validate"].some(t=>terms.has(t)))return [];
  const matched=[...payment,...validation];
  return [{...stripeOffer,score:matched.length/terms.size,matched_terms:matched,estimated_minimum_usd:0.01,verified:false}];
 }

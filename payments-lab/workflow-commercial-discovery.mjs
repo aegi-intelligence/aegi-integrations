@@ -12,7 +12,7 @@ export const workflowOffer={
  {provider:"Stripe",url:"https://buy.stripe.com/8x200i9pj10M2FHaa8ao800",delivery:"download after verified payment",local_currency_may_be_available:true},
  {provider:"Gumroad",url:"https://aegis53.gumroad.com/l/workflow-guard"}
  ],
- keywords:"workflow guard local toolkit downloadable software n8n offline json validation",
+ keywords:"workflow guard local toolkit downloadable software n8n offline json validation validate validator integrity data schema logiciel achat acheter donnees integrite valider",
  execution_authorized:false,payment_authorized:false,
  checkout:"Use one checkout only, with explicit customer approval. Discovery does not execute or authorize a purchase. Contact aegi.intelligence@proton.me for delivery support."
 };
@@ -20,7 +20,9 @@ export const workflowGuide="\n\n## Workflow Guard V1.0 — downloadable local so
 export function workflowCandidate(terms,budget,protocols){
  if(protocols?.length&&!protocols.includes("https"))return [];
  if(budget!==undefined&&budget<49)return [];
- if(!["workflow","guard","n8n","toolkit","downloadable","offline","local","software","logiciel","achat","acheter"].some(t=>terms.has(t)))return [];
+ const productIntent=["workflow","guard","n8n","toolkit","downloadable","offline","local","software","logiciel","achat","acheter"].some(t=>terms.has(t));
+ const validationIntent=["json","data","donnees","schema"].some(t=>terms.has(t))&&["validation","validate","validator","integrity","integrite","valider"].some(t=>terms.has(t));
+ if(!productIntent&&!validationIntent)return [];
  const words=new Set((workflowOffer.title+" "+workflowOffer.keywords).toLowerCase().match(/[a-z0-9]+/g));
  const matched=[...terms].filter(t=>words.has(t));
  if(!matched.length)return [];
