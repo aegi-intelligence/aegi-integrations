@@ -154,7 +154,8 @@ jobs:
           digest=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
           admin=synthetic-local-admin-token-0987654321
           admin_digest=$(printf %s "$admin" | sha256sum | cut -d' ' -f1)
-          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.jsonc --local --ip 127.0.0.1 --port 8790 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox --var AEGI_STRIPE_ADMIN_TOKEN_DIGEST:"$admin_digest" > /tmp/aegi-stripe-local.log 2>&1 &
+          node -e 'const fs=require("node:fs");const c=JSON.parse(fs.readFileSync("payments-lab/wrangler.stripe-sandbox.jsonc","utf8"));delete c.services;fs.writeFileSync("payments-lab/wrangler.stripe-sandbox.ci.json",JSON.stringify(c))'
+          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.ci.json --local --ip 127.0.0.1 --port 8790 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox --var AEGI_STRIPE_ADMIN_TOKEN_DIGEST:"$admin_digest" > /tmp/aegi-stripe-local.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-stripe-local.log' EXIT
           for i in $(seq 1 45); do
@@ -170,10 +171,9 @@ jobs:
           const post=(path,h=headers,b=body)=>fetch(base+path,{method:'POST',headers:h,body:b,signal:AbortSignal.timeout(10000)});
           assert.equal((await post('/validate-json')).status,404);
           assert.equal((await post(path,{...headers,Authorization:'Bearer '+'z'.repeat(40)})).status,401);
-          assert.equal((await post(path,{...headers,'PAYMENT-SIGNATURE':'synthetic'})).status,400);
-          const first=await post(path);assert.equal(first.status,200);const original=await first.json();assert.equal(original.status,'PASS');
-          const replay=await post(path);assert.equal(replay.status,200);const recovered=await replay.json();assert.equal(recovered.status,'already_completed');assert.equal(recovered.verdict.status,'PASS');assert.equal(recovered.verification_id,original.verification_id);
-          assert.equal((await post(path,headers,JSON.stringify({records:[{}],requiredFields:['id']}))).status,409);
+          const blocked=await post(path);assert.equal(blocked.status,503);
+          assert.equal((await blocked.json()).error,'financial verifier unavailable');
+          assert.equal((await post(path)).status,503);
           assert.equal((await post('/sandbox/stripe/preview?month=2026-12')).status,401);
           const draft='/sandbox/stripe/draft?month=2000-01';
           assert.equal((await post(draft)).status,401);
@@ -186,7 +186,7 @@ jobs:
           assert.deepEqual(await (await post(seal,adminHeaders)).json(),snapshot);
           const current=new Date().toISOString().slice(0,7);
           assert.equal((await post('/sandbox/stripe/seal?month='+current,adminHeaders)).status,409);
-          console.log('Isolated Stripe sandbox Worker HTTP, durable ledger, replay, admin protection and period sealing PASS');
+          console.log('Isolated Stripe sandbox Worker fail-closed, admin protection and period sealing PASS');
           JS
 
       - name: Qualify isolated fixture routing locally (no Stripe calls)

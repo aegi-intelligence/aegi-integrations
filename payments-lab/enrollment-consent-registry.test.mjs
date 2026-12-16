@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {ConsentRegistry} from "./enrollment-consent-registry.mjs";
+test("registry rejects invalid evidence, preserves original and denies revoked records",()=>{
+ const db=new DatabaseSync(":memory:");
+ const sql={exec(query,...args){const s=db.prepare(query);if(/^SELECT/i.test(query))return {toArray:()=>s.all(...args)};s.run(...args);return {toArray:()=>[]};}};
+ const r=new ConsentRegistry(sql),now=Date.now();
+ const e={subject:"a".repeat(64),customer:"cus_Test",period:new Date(now).toISOString().slice(0,7),cap:1000,contractAccepted:true,spendingAuthority:true,revoked:false,currency:"usd",budgetMinor:1000,expiresAt:now+60000,setupIntent:"seti_Test",paymentMethod:"pm_Test",contractProofDigest:"b".repeat(64),mandateProofDigest:"c".repeat(64)};
+ assert.equal(r.read(e,now),null);
+ assert.equal(r.insert({...e,contractProofDigest:"invalid"},now),false);
+ assert.equal(r.insert(e,now),true);
+ assert.equal(r.insert({...e,budgetMinor:2000},now),false);
+ assert.equal(r.read(e,now).budgetMinor,1000);
+ assert.equal(r.read({...e,customer:"cus_Other"},now),null);
+ assert.equal(r.read(e,now+60001),null);
+ assert.equal(r.revoke(e.subject,e.period),true);
+ assert.equal(r.read(e,now),null);
+ assert.equal(r.insert(e,now),false);
+ db.close();
+});

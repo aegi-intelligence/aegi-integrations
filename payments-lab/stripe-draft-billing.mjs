@@ -77,6 +77,7 @@ export function createDraftBilling({sql,ledger,apiKey,customerId,livemode,transp
   if(x.status==="draft"&&x.amount_paid===0&&x.status_transitions?.finalized_at===null)return {livemode:false,status:"draft",invoice_id:x.id,total_minor:count,amount_paid:0,finalized:false};
   if(!Number.isSafeInteger(x.status_transitions?.finalized_at))fail("invalid finalization");
   if(x.status==="open"&&x.amount_paid===0&&x.amount_remaining===count)return {livemode:false,status:"open",invoice_id:x.id,total_minor:count,amount_paid:0,finalized:true};
+  if(x.status==="paid"&&x.amount_paid===0&&x.amount_remaining===0&&x.amount_due===0&&x.starting_balance===0&&x.ending_balance===count)return {livemode:false,status:"balance_carried_forward",invoice_id:x.id,total_minor:count,amount_paid:0,carried_forward_minor:count,finalized:true};
   if(x.status==="paid"&&x.amount_paid===count&&x.amount_remaining===0)return {livemode:false,status:"paid",invoice_id:x.id,total_minor:count,amount_paid:count,finalized:true};
   fail("unrecognized invoice state; reconcile manually");
   }
@@ -87,7 +88,7 @@ export function createDraftBilling({sql,ledger,apiKey,customerId,livemode,transp
    row=get(p);within(row.finalize_started);
    x=await call("/invoices/"+row.invoice_id+"/finalize",{auto_advance:"false"},key+"-finalize");
    result=reconcileInvoice(x);
-   if(result.status!=="open")fail("unexpected finalized state; reconcile before retry");
+   if(!["open","paid","balance_carried_forward"].includes(result.status))fail("unexpected finalized state; reconcile before retry");
   }
   if(result.status==="paid"){
    const payments=await call("/invoice_payments?invoice="+encodeURIComponent(row.invoice_id)+"&limit=100");

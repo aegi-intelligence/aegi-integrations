@@ -1,0 +1,25 @@
+name: Stripe financial gate qualification
+on:
+  pull_request:
+    paths:
+      - 'payments-lab/stripe-*.mjs'
+      - '.github/workflows/stripe-financial-qualification.yml'
+  push:
+    branches:
+      - feat/stripe-sandbox-financial-gate
+permissions:
+  contents: read
+jobs:
+  financial-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check payments-lab/stripe-sandbox-worker.mjs
+      - run: node --test payments-lab/stripe-financial-gate.test.mjs payments-lab/stripe-financial-integration.test.mjs
+
+      - run: node --test payments-lab/stripe-end-to-end.test.mjs
+
+      - run: node --test payments-lab/enrollment-verifier-sandbox.test.mjs payments-lab/enrollment-consent-registry.test.mjs
