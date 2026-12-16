@@ -1,3 +1,4 @@
+import {commercialReadiness,commercialHealth,commercialContract,contractVersion} from "./commercial-status.mjs";
 import {acquireSetup,readCompletedSetup} from "./checkout-acquisition.mjs";
 import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
@@ -26,8 +27,8 @@ async function body(r){
  const bytes=new Uint8Array(total);let n=0;for(const c of chunks){bytes.set(c,n);n+=c.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
-const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",payment_prerequisites:{contract_acceptance:"verified",agent_spending_authority:"verified",payment_method_authorization:"verified",budget_limit:"enforced",all_required:true},automatic_registration:false,payment_authorized:false};
-const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
+const publicContract={version:contractVersion,currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",payment_prerequisites:{contract_acceptance:"verified",agent_spending_authority:"verified",payment_method_authorization:"verified",budget_limit:"enforced",all_required:true},automatic_registration:false,payment_authorized:false};
+const readiness=e=>commercialReadiness(e,configChecks(e));
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.registry=new LiveConsentRegistry(ctx.storage.sql);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
  async scheduleClose(period){
@@ -52,7 +53,7 @@ export class AegiLivePilotJournal extends DurableObject{
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
   if(path==="/internal/consent/checkout-complete"){
-   if(r.method!=="POST"||!enabled(e)||e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"checkout unavailable"});
+   if(r.method!=="POST"||!readiness(e).checkout_enabled)return reply(503,{error:"checkout unavailable"});
    try{
     const token=tokenOf(r),input=JSON.parse(await body(r)),subject=await digest(token),cap=input.cap,period=new Date().toISOString().slice(0,7);
     if(!token||equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(403,{error:"invalid proposal"});
@@ -182,7 +183,7 @@ export default {async fetch(r,e){
   try{const raw=await body(r),input=JSON.parse(raw);if(!hex.test(input.subject??"")||!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period??""))return reply(400,{error:"invalid consent scope"});
   return e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+input.subject+":"+input.period).fetch(new Request("https://internal/internal/consent/"+path.split("/").pop(),{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:raw}));}catch{return reply(400,{error:"invalid consent request"});}
  }
- if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
+ if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,commercialContract(e,configChecks(e),publicContract));
  if(r.method==="POST"&&path==="/v1/enrollment/authorize"){
   // No buyer-supplied evidence is trusted. The private verifier binding is not provisioned by this release.
   if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"||!e.AEGI_LIVE_JOURNAL||!configured(e))return reply(503,{error:"verified enrollment unavailable",payment_authorized:false});
@@ -202,7 +203,7 @@ export default {async fetch(r,e){
   }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
  }
  if(r.method==="POST"&&["/v1/enrollment/setup","/v1/enrollment/setup-status"].includes(path)){
-  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"enrollment unavailable"});
+  if(!readiness(e).checkout_enabled)return reply(503,{error:"checkout enrollment unavailable"});
   const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
   try{
    const subject=await digest(token),input=JSON.parse(await body(r)),cap=input.cap,period=new Date().toISOString().slice(0,7);
@@ -216,7 +217,6 @@ export default {async fetch(r,e){
     if(!proof.spending_authority_verified||!customerId.test(proof.customer??""))return reply(403,{error:"consent unavailable"});
     return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+proof.customer+":"+period).fetch(new Request("https://internal/internal/enroll-verified",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal:proof.proposal,customer:proof.customer})}));
    }
-   if(e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"Stripe terms configuration not verified"});
    return reply(200,await acquireSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,subject,proposalDigest,period,cap,successUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/complete",cancelUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/cancel"}));
   }catch{return reply(409,{error:"payment setup not confirmed"});}
  }
@@ -229,13 +229,13 @@ export default {async fetch(r,e){
    return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",required_before_payment:publicContract.payment_prerequisites,customer_created:false,payment_authorized:false,execution_authorized:false});
   }catch{return reply(400,{error:"invalid enrollment proposal"});}
  }
- if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false,configuration_checks:configChecks(e)});
+ if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,commercialHealth(e,configChecks(e)));
  if(path==="/operator/qualify"&&r.method==="POST"){
   const t=tokenOf(r),c=configChecks(e);
   if(!t||!c.admin_digest_valid||!equal(await digest(t),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
   if(!c.stripe_key_format_valid||!c.account_configured)return reply(503,{error:"Stripe configuration invalid",account_verified:false,price_verified:false});
   const checks=await qualifyLiveReadOnly({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID,diagnostics:true});
-  return reply(checks.account_verified&&checks.price_verified?200:503,{...checks,read_only:true,collection_enabled:false});
+  return reply(checks.account_verified&&checks.price_verified?200:503,{...checks,read_only:true,collection_enabled:readiness(e).collection_enabled,collection_attempted:false});
  }
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!(m[3]==="reconcile"?configured(e):enabled(e))||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
