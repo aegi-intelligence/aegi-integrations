@@ -16,7 +16,10 @@ test("workflow checkout metadata is read-only and respects protocol and budget",
  assert.equal(workflowOffer.purchase_options[1].url,gumroad);
  assert.equal(workflowCandidate(new Set(["workflow","guard"]),48,[]).length,0);
  assert.equal(workflowCandidate(new Set(["workflow","guard"]),49,["x402"]).length,0);
- assert.equal(workflowCandidate(new Set(["json","validation"]),49,[]).length,0);
+ assert.equal(workflowCandidate(new Set(["json","validation"]),49,[]).length,1);
+ assert.equal(workflowCandidate(new Set(["json","validation"]),48,[]).length,0);
+ assert.equal(workflowCandidate(new Set(["json","validation"]),49,["x402"]).length,0);
+ assert.equal(workflowCandidate(new Set(["weather","forecast"]),49,[]).length,0);
  assert.equal(workflowCandidate(new Set(["workflow","guard"]),49,["https"]).length,1);
  assert.ok(workflowGuide.includes(stripe));
 });
