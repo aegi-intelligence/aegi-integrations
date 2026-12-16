@@ -18,4 +18,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check payments-lab/stripe-sandbox-worker.mjs
-      - run: node --test payments-lab/stripe-financial-gate.test.mjs
+      - run: node --test payments-lab/stripe-financial-gate.test.mjs payments-lab/stripe-financial-integration.test.mjs
