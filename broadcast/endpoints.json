@@ -27,9 +27,15 @@
   "stripe_b2b": {
     "status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/health",
     "onboarding": "aegi.intelligence@proton.me",
-    "access": "open_onboarding_request",
+    "access": "check_live_status",
     "status_endpoint_read_only": true,
-    "automatic_collection": false,
-    "invitation_required": false
+    "invitation_required": false,
+    "contract_terms_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/contract-terms",
+    "prepare_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/prepare",
+    "setup_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/setup",
+    "setup_status_url": "https://aegi-stripe-live.malglaivecyril.workers.dev/v1/enrollment/setup-status",
+    "automatic_registration_supported": true,
+    "automatic_collection_supported": true,
+    "status_authority": "status_url"
   }
 }
