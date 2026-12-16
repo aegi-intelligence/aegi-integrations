@@ -1,3 +1,5 @@
+import {LiveConsentRegistry} from "./live-consent-registry.mjs";
+import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
 import {authorizeEnrollment} from "./enrollment-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
@@ -25,9 +27,27 @@ async function body(r){
 const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",payment_prerequisites:{contract_acceptance:"verified",agent_spending_authority:"verified",payment_method_authorization:"verified",budget_limit:"enforced",all_required:true},automatic_registration:false,payment_authorized:false};
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
- constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
+ constructor(ctx,env){super(ctx,env);this.registry=new LiveConsentRegistry(ctx.storage.sql);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
  async fetch(r){
-  const e=this.env,m=new URL(r.url).pathname.match(route);
+  const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
+  if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify"].includes(path)){
+   if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
+   try{
+    const input=JSON.parse(await body(r)),subject=input.subject,period=input.period??input.proposal?.period;
+    if(!hex.test(subject??"")||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period??""))return reply(400,{error:"invalid consent scope"});
+    if(path.endsWith("/verify")){
+     const token=tokenOf(r);if(!token||!equal(await digest(token),subject))return reply(403,{error:"subject mismatch"});
+     const record=this.registry.read(subject,period);
+     if(!record)return reply(403,{error:"consent unavailable"});
+     const registry={contract:async()=>record,mandate:async()=>record,payment:async()=>record};
+     const evidence=await verifyEnrollment({subject,proposal:input.proposal,adapters:liveEvidenceAdapters({registry,apiKey:e.AEGI_LIVE_STRIPE_KEY})});
+     return evidence?reply(200,evidence):reply(403,{error:"authorization not verified"});
+    }
+    const token=tokenOf(r);if(!token||!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"administrator required"});
+    if(path.endsWith("/import"))return reply(201,{registered:this.registry.import(input)});
+    this.registry.revoke(subject,period);return reply(200,{revoked:true});
+   }catch{return reply(409,{error:"consent operation not confirmed"});}
+  }
   if(!m||r.method!=="POST"||!(m[3]==="reconcile"?configured(e):enabled(e)))return reply(503,{error:"pilot unavailable"});
   const [,customer,period,op]=m,token=tokenOf(r);
   if(!token)return reply(401,{error:"not authorized"});
@@ -69,17 +89,22 @@ export class AegiLivePilotJournal extends DurableObject{
 }
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
+ if(r.method==="POST"&&["/operator/consent/import","/operator/consent/revoke"].includes(path)){
+  const token=tokenOf(r);if(!configured(e)||!e.AEGI_LIVE_JOURNAL||!token||!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"administrator required"});
+  try{const raw=await body(r),input=JSON.parse(raw);if(!hex.test(input.subject??"")||!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.period??""))return reply(400,{error:"invalid consent scope"});
+  return e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+input.subject+":"+input.period).fetch(new Request("https://internal/internal/consent/"+path.split("/").pop(),{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:raw}));}catch{return reply(400,{error:"invalid consent request"});}
+ }
  if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
  if(r.method==="POST"&&path==="/v1/enrollment/authorize"){
   // No buyer-supplied evidence is trusted. The private verifier binding is not provisioned by this release.
-  if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"||!e.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"verified enrollment unavailable",payment_authorized:false});
+  if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"||!e.AEGI_LIVE_JOURNAL||!configured(e))return reply(503,{error:"verified enrollment unavailable",payment_authorized:false});
   const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
   try{
    const input=JSON.parse(await body(r));
    if(!input||Object.keys(input).some(k=>!["proposal"].includes(k))||input.proposal?.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
    const subject=await digest(token);
    const ok=await authorizeEnrollment({proposal:input.proposal,subject,verify:async({proposal,subject})=>{
-    const response=await e.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal,subject})});
+    const response=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+proposal.period).fetch(new Request("https://internal/internal/consent/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal,subject})}));
     if(!response.ok)throw Error("verification unavailable");return response.json();
    }});
    return reply(ok?200:403,{status:ok?"eligible_for_enrollment":"authorization_not_verified",customer_created:false,payment_authorized:false,execution_authorized:false});
