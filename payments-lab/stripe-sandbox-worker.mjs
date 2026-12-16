@@ -126,7 +126,14 @@ export default {async fetch(request,env){
   if(request.method!=="POST")return reply(405,{error:"POST required"});
   if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"sandbox isolation required"});
   const auth=request.headers.get("authorization")??"";
-  if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_CONSENT_ADMIN_DIGEST??"")||equal(env.AEGI_CONSENT_ADMIN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_CONSENT_ADMIN_DIGEST))return reply(403,{error:"operator authorization required"});
+  const consentAuthFormat=/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth);
+  const consentDigestFormat=hex.test(env.AEGI_CONSENT_ADMIN_DIGEST??"");
+  const consentDistinct=!equal(env.AEGI_CONSENT_ADMIN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST);
+  const consentMatch=consentAuthFormat&&equal(await digest(auth.slice(7)),env.AEGI_CONSENT_ADMIN_DIGEST);
+  if(!consentAuthFormat||!consentDigestFormat||!consentDistinct||!consentMatch){
+   console.log(JSON.stringify({event:"stripe_sandbox_consent_auth_denied",header_format:consentAuthFormat,admin_digest_format:consentDigestFormat,client_digest_format:hex.test(env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST??""),distinct:consentDistinct,admin_match:consentMatch}));
+   return reply(403,{error:"operator authorization required"});
+  }
   if(!env.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"financial verifier unavailable"});
   try{
    const raw=await request.text();if(raw.length>4096)return reply(400,{error:"invalid request"});
