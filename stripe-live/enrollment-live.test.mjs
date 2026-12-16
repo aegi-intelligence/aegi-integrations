@@ -1,0 +1,14 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {LiveConsentRegistry} from "./live-consent-registry.mjs";
+import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
+import {authorizeEnrollment} from "./enrollment-gate.mjs";
+import {verifyLiveStripeSetup} from "./stripe-enrollment-evidence.mjs";
+const now=Date.now(),period=new Date(now).toISOString().slice(0,7),subject="a".repeat(64),customer="cus_fixture";
+const proposal={terms_version:"aegi-b2b-v2-proposal",period,cap:100,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:100};
+const record={subject,period,customer,termsVersion:proposal.terms_version,cap:100,budgetMinor:100,currency:"usd",contractAccepted:true,spendingAuthority:true,expiresAt:now+60000,contractProofDigest:"b".repeat(64),mandateProofDigest:"c".repeat(64),setupIntent:"seti_fixture",paymentMethod:"pm_fixture"};
+const key="rk_live_fixture12345";
+const fetcher=async url=>{const p=url.split("/").pop();return Response.json(({account:{id:"acct_1Ulr2KCedOwulQvi",charges_enabled:true},cus_fixture:{id:customer,livemode:true},seti_fixture:{id:record.setupIntent,livemode:true,customer,payment_method:record.paymentMethod,status:"succeeded",usage:"off_session"},pm_fixture:{id:record.paymentMethod,livemode:true,customer}})[p]);};
+test("live setup rejects test key and accepts matched live evidence",async()=>{const args={apiKey:key,customer,setupIntent:record.setupIntent,paymentMethod:record.paymentMethod,fetcher};assert.equal(await verifyLiveStripeSetup(args),true);assert.equal(await verifyLiveStripeSetup({...args,apiKey:"rk_test_fixture"}),false);assert.equal(await verifyLiveStripeSetup({...args,fetcher:async()=>Response.json({id:"acct_wrong"})}),false);});
+test("registry and gate reject revoked or mismatched evidence",async()=>{const db=new DatabaseSync(":memory:");const sql={exec(q,...args){const s=db.prepare(q);if(/^SELECT/i.test(q))return {toArray:()=>s.all(...args)};s.run(...args);return {toArray:()=>[]};}};const reg=new LiveConsentRegistry(sql);assert.equal(reg.import(record,now),true);const read=async()=>reg.read(subject,period,now);const adapters=liveEvidenceAdapters({registry:{contract:read,mandate:read,payment:read},apiKey:key,fetcher});const verify=({proposal,subject})=>verifyEnrollment({proposal,subject,adapters,now});assert.equal(await authorizeEnrollment({proposal,subject,verify,now}),true);assert.equal(await authorizeEnrollment({proposal:{...proposal,cap:101,maximum_usage_subtotal_minor:101},subject,verify,now}),false);reg.revoke(subject,period);assert.equal(await authorizeEnrollment({proposal,subject,verify,now}),false);db.close();});

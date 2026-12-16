@@ -1,0 +1,55 @@
+name: Stripe live pilot qualification
+on:
+  pull_request:
+    paths:
+      - stripe-live/**
+      - .github/workflows/stripe-live-pilot.yml
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test stripe-live/pilot.test.mjs stripe-live/enrollment-live.test.mjs stripe-live/checkout-acquisition.test.mjs stripe-live/commercial-status.test.mjs stripe-live/commercial-flow.test.mjs
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npx --no-install wrangler deploy --config stripe-live/wrangler.jsonc --dry-run --outdir /tmp/aegi-stripe-live-build
+      - name: Runtime fail-closed smoke (no Stripe calls)
+        run: |
+          set -eu
+          npx --no-install wrangler dev --config stripe-live/wrangler.jsonc --local --ip 127.0.0.1 --port 8793 > /tmp/stripe-live.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/stripe-live.log' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8793/health > /dev/null; then break; fi
+            sleep 1
+          done
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:8793';
+          const health=await (await fetch(base+'/health')).json();
+          assert.equal(health.status,'onboarding_pending');
+          assert.equal(health.invitation_required,false);
+          assert.equal(health.onboarding_method,'contact_for_contract_approval');
+          assert.equal(health.automatic_registration,false);
+          assert.equal(health.usage_enabled,false);
+          assert.equal(health.draft_enabled,false);
+          assert.equal(health.collection_enabled,false);
+          for(const op of ['enroll','validate-json','draft','usage','stop','reconcile']){
+            const response=await fetch(base+'/v1/customers/cus_fixture123/2026-12/'+op,{method:'POST',headers:{Authorization:'Bearer synthetic-local-token-12345678901234567890'},body:'{}'});
+            assert.equal(response.status,503);
+          }
+          assert.equal((await fetch(base+'/webhook',{method:'POST',body:'{}'})).status,404);
+          assert.equal((await fetch(base+'/operator/qualify',{method:'POST'})).status,401);
+          assert.equal((await fetch(base+'/operator/qualify',{method:'POST',headers:{Authorization:'Bearer synthetic-local-token-12345678901234567890'}})).status,401);
+          assert.equal((await fetch(base+'/operator/qualify')).status,404);
+          assert.equal(health.configuration_checks.admin_digest_valid,false);
+          assert.equal(health.configuration_checks.stripe_key_format_valid,false);
+          console.log('Production Worker defaults fail closed; no Stripe calls');
+          JS
