@@ -21,3 +21,10 @@ test("private verifier denies missing, revoked or mismatched evidence and accept
  assert.equal((await worker.fetch(req(),env)).status,403);
  setupStatus="succeeded";const ok=await worker.fetch(req(),env);assert.equal(ok.status,200);assert.equal((await ok.json()).paymentMethodAuthorized,true);
 });
+
+test("administrative routes reject unauthenticated writes",async()=>{
+ for(const path of ["/import","/revoke"]){
+  const req=new Request("https://internal"+path,{method:"POST",body:"{}"});
+  assert.equal((await worker.fetch(req,{})).status,403);
+ }
+});
