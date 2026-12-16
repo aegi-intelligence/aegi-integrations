@@ -1,16 +1,40 @@
 import {ConsentRegistry} from "./enrollment-consent-registry.mjs";
 import {verifyStripeSetup} from "./stripe-enrollment-evidence.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+async function adminAuthorized(request,env){
+ const token=request.headers.get("authorization")??"";
+ if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(token)||! /^[a-f0-9]{64}$/.test(env.AEGI_CONSENT_ADMIN_DIGEST??""))return false;
+ const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token.slice(7))));
+ const expected=env.AEGI_CONSENT_ADMIN_DIGEST;let diff=0;
+ for(let i=0;i<32;i++)diff|=bytes[i]^parseInt(expected.slice(i*2,i*2+2),16);
+ return diff===0;
+}
 export class AegiConsentRegistry {
- constructor(ctx){this.registry=new ConsentRegistry(ctx.storage.sql);}
+ constructor(ctx,env){this.registry=new ConsentRegistry(ctx.storage.sql);this.env=env;}
  async fetch(request){
-  if(new URL(request.url).pathname!=="/evidence"||request.method!=="POST")return reply(404,{error:"not found"});
+  const path=new URL(request.url).pathname;
+  if(["/import","/revoke"].includes(path)&&request.method==="POST"){
+   if(!await adminAuthorized(request,this.env))return reply(403,{error:"operator authorization required"});
+   try{
+    const raw=await request.text();if(raw.length>4096)return reply(400,{error:"invalid request"});
+    const e=JSON.parse(raw);
+    if(path==="/revoke")return this.registry.revoke(e.subject,e.period)?reply(200,{revoked:true}):reply(400,{error:"invalid request"});
+    if(!await verifyStripeSetup({apiKey:this.env.AEGI_STRIPE_TEST_KEY,customer:e.customer,setupIntent:e.setupIntent,paymentMethod:e.paymentMethod}))return reply(403,{error:"Stripe evidence unavailable"});
+    return this.registry.insert(e)?reply(201,{registered:true}):reply(409,{error:"invalid or existing evidence"});
+   }catch{return reply(503,{error:"registry unavailable"});}
+  }
+  if(path!=="/evidence"||request.method!=="POST")return reply(404,{error:"not found"});
   try{const evidence=this.registry.read(await request.json());return evidence?reply(200,evidence):reply(403,{error:"consent unavailable"});}catch{return reply(503,{error:"registry unavailable"});}
  }
 }
 export default {
  async fetch(request,env){
   const url=new URL(request.url);
+  if(["/import","/revoke"].includes(url.pathname)&&request.method==="POST"){
+   if(!await adminAuthorized(request,env))return reply(403,{error:"operator authorization required"});
+   if(!env.AEGI_CONSENT_REGISTRY?.getByName)return reply(503,{error:"registry unavailable"});
+   return env.AEGI_CONSENT_REGISTRY.getByName("sandbox-consent-v1").fetch(request);
+  }
   if(url.pathname!=="/verify"||request.method!=="POST")return reply(404,{error:"not found"});
   if(!env.AEGI_CONSENT_REGISTRY||!env.AEGI_STRIPE_TEST_KEY)return reply(503,{error:"trusted evidence adapters not provisioned"});
   try{
