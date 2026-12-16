@@ -41,12 +41,24 @@ export class AegiLivePilotJournal extends DurableObject{
      if(!record)return reply(403,{error:"consent unavailable"});
      const registry={contract:async()=>record,mandate:async()=>record,payment:async()=>record};
      const evidence=await verifyEnrollment({subject,proposal:input.proposal,adapters:liveEvidenceAdapters({registry,apiKey:e.AEGI_LIVE_STRIPE_KEY})});
-     return evidence?reply(200,evidence):reply(403,{error:"authorization not verified"});
+     return evidence?reply(200,{...evidence,customer:record.customer,agreement_digest:record.contractProofDigest}):reply(403,{error:"authorization not verified"});
     }
     const token=tokenOf(r);if(!token||!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"administrator required"});
     if(path.endsWith("/import"))return reply(201,{registered:this.registry.import(input)});
     this.registry.revoke(subject,period);return reply(200,{revoked:true});
    }catch{return reply(409,{error:"consent operation not confirmed"});}
+  }
+  if(path==="/internal/enroll-verified"){
+   if(r.method!=="POST"||!enabled(e)||e.AEGI_AUTONOMOUS_ENROLLMENT!=="1")return reply(503,{error:"enrollment unavailable"});
+   try{
+    const token=tokenOf(r),input=JSON.parse(await body(r)),p=input.proposal,subject=await digest(token);
+    if(!token||equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!customerId.test(input.customer??"")||!p||p.period!==new Date().toISOString().slice(0,7))return reply(403,{error:"invalid enrollment"});
+    const v=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+p.period).fetch(new Request("https://internal/internal/consent/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({subject,proposal:p})}));
+    if(!v.ok)return reply(403,{error:"consent unavailable"});const evidence=await v.json();
+    if(evidence.customer!==input.customer||!hex.test(evidence.agreement_digest??"")||!await authorizeEnrollment({proposal:p,subject,verify:async()=>evidence}))return reply(403,{error:"authorization not verified"});
+    const result=this.ledger.enroll({customer:input.customer,period:p.period,token_digest:subject,agreement_digest:evidence.agreement_digest,cap:p.cap});
+    return reply(200,{...result,status:"enrolled",execution_authorized:result.enabled,payment_authorized:false,customer_created:false});
+   }catch{return reply(409,{error:"enrollment not confirmed"});}
   }
   if(!m||r.method!=="POST"||!(m[3]==="reconcile"?configured(e):enabled(e)))return reply(503,{error:"pilot unavailable"});
   const [,customer,period,op]=m,token=tokenOf(r);
@@ -55,7 +67,15 @@ export class AegiLivePilotJournal extends DurableObject{
    if(op==="validate-json"){
     if(["payment-signature","x-payment","payment","payment-response","payment-required","x-payment-response","payment-authorization"].some(h=>r.headers.has(h)))return reply(400,{error:"exclusive Stripe contract required"});
     const contract=this.ledger.contract;
-    if(!equal(binding(e,customer,period),contract?.token_digest)||contract?.customer!==customer||contract?.period!==period)return reply(401,{error:"not authorized"});
+    const subject=await digest(token);
+    if(!equal(subject,contract?.token_digest)||contract?.customer!==customer||contract?.period!==period)return reply(401,{error:"not authorized"});
+    if(!equal(binding(e,customer,period),subject)){
+     if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1")return reply(403,{error:"enrollment unavailable"});
+     const proposal={terms_version:publicContract.version,period,cap:contract.cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:contract.cap};
+     const v=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+period).fetch(new Request("https://internal/internal/consent/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({subject,proposal})}));
+     if(!v.ok)return reply(403,{error:"consent unavailable"});const evidence=await v.json();
+     if(evidence.customer!==customer||evidence.agreement_digest!==contract.agreement_digest||!await authorizeEnrollment({proposal,subject,verify:async()=>evidence}))return reply(403,{error:"authorization not verified"});
+    }
     const raw=await body(r);
     const out=await this.ledger.consume({token,key:r.headers.get("idempotency-key"),raw,validate:validateJson});
     return reply(out.status,out.body);
@@ -103,11 +123,14 @@ export default {async fetch(r,e){
    const input=JSON.parse(await body(r));
    if(!input||Object.keys(input).some(k=>!["proposal"].includes(k))||input.proposal?.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
    const subject=await digest(token);
+   let verified;
    const ok=await authorizeEnrollment({proposal:input.proposal,subject,verify:async({proposal,subject})=>{
     const response=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+proposal.period).fetch(new Request("https://internal/internal/consent/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal,subject})}));
-    if(!response.ok)throw Error("verification unavailable");return response.json();
+    if(!response.ok)throw Error("verification unavailable");verified=await response.json();return verified;
    }});
-   return reply(ok?200:403,{status:ok?"eligible_for_enrollment":"authorization_not_verified",customer_created:false,payment_authorized:false,execution_authorized:false});
+   if(!ok||!customerId.test(verified?.customer??"")||!hex.test(verified?.agreement_digest??"")||equal(subject,e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"authorization not verified"});
+   if(!enabled(e))return reply(503,{error:"usage unavailable"});
+   return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+verified.customer+":"+input.proposal.period).fetch(new Request("https://internal/internal/enroll-verified",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal:input.proposal,customer:verified.customer})}));
   }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
  }
  if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
@@ -131,7 +154,7 @@ export default {async fetch(r,e){
  // Reject unauthenticated traffic at the edge before allocating a journal.
  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
  const tokenDigest=await digest(token);
- if(m[3]==="validate-json"){if(!equal(tokenDigest,binding(e,m[1],m[2])))return reply(401,{error:"not authorized"});}
+ if(m[3]==="validate-json"){if(equal(tokenDigest,e.AEGI_LIVE_ADMIN_DIGEST)||(!equal(tokenDigest,binding(e,m[1],m[2]))&&e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"))return reply(401,{error:"not authorized"});}
  else if(!equal(tokenDigest,e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
  return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+m[1]+":"+m[2]).fetch(r);
 }};
