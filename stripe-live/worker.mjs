@@ -58,6 +58,14 @@ export class AegiLivePilotJournal extends DurableObject{
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
  if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
+ if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
+  try{
+   const input=JSON.parse(await body(r));
+   if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["terms_version","cap"].includes(k))||input.terms_version!==publicContract.version||!Number.isInteger(input.cap)||input.cap<100||input.cap>10000)return reply(400,{error:"invalid enrollment proposal"});
+   const proposal={terms_version:publicContract.version,period:new Date().toISOString().slice(0,7),cap:input.cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:input.cap,taxes_may_apply:true};
+   return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",customer_created:false,payment_authorized:false,execution_authorized:false});
+  }catch{return reply(400,{error:"invalid enrollment proposal"});}
+ }
  if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});
