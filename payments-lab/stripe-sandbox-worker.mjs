@@ -1,3 +1,4 @@
+import {AegiConsentRegistry} from "./enrollment-verifier-sandbox-worker.mjs";
 import {financialGate} from "./stripe-financial-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson,verdict} from "../x402-worker.mjs";
@@ -23,6 +24,10 @@ async function authorizedAdmin(request,env){
 function previousUtcMonth(ms){const d=new Date(ms);if(!Number.isFinite(d.getTime()))throw Error("invalid schedule time");return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1)).toISOString().slice(0,7);}
 export class AegiStripeSandboxJournal extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.ledger=new SandboxUsageLedger(ctx.storage.sql,1000);}
+ async consentEvidence(request){
+  if(this.ctx.id.name!=="sandbox-consent-v1")return reply(403,{error:"wrong registry instance"});
+  return new AegiConsentRegistry(this.ctx,this.env).fetch(request);
+ }
  async runMonthlyDraft(scheduledTime){
   const env=this.env;if(!billingEnabled(env)||env.AEGI_STRIPE_MONTHLY_DRAFT!=="1")return {status:"disabled"};
   const month=previousUtcMonth(scheduledTime);
