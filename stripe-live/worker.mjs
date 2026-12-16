@@ -1,4 +1,4 @@
-import {readCompletedSetup} from "./checkout-acquisition.mjs";
+import {acquireSetup,readCompletedSetup} from "./checkout-acquisition.mjs";
 import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
 import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
@@ -187,7 +187,8 @@ export default {async fetch(r,e){
    const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
    const proposalDigest=await digest(JSON.stringify(proposal));
    if(path.endsWith("/setup-status"))return reply(200,await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap}));
-   return reply(503,{error:"setup issuance requires authenticated payer enrollment"});
+   if(e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"Stripe terms configuration not verified"});
+   return reply(200,await acquireSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,subject,proposalDigest,period,cap,successUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/complete",cancelUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/cancel"}));
   }catch{return reply(409,{error:"payment setup not confirmed"});}
  }
  if(r.method==="GET"&&["/enrollment/complete","/enrollment/cancel"].includes(path))return reply(200,{status:path.endsWith("/complete")?"return_received_verify_setup_status":"cancelled",payment_authorized:false});
