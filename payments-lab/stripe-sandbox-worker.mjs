@@ -10,6 +10,8 @@ import {verifySandboxWebhook,createWebhookReconciler} from "./stripe-sandbox-web
 import {createQualification} from "./stripe-qualification-fixture.mjs";
 import {buildSandboxPreview} from "./stripe-billing-lab.mjs";
 import {previewSandboxStripe,StripeSandboxDiagnostic} from "./stripe-preview-transport.mjs";
+const consentTestCustomer="cus_Voskw31veuRgPD";
+const consentTestJournal="isolated-stripe-consent-qualification-v1";
 const hex=/^[0-9a-f]{64}$/;
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const digest=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,"0")).join("");
@@ -35,7 +37,8 @@ export class AegiStripeSandboxJournal extends DurableObject {
   catch{console.log(JSON.stringify({event:"stripe_sandbox_monthly_draft",month,status:"reconciliation_required"}));return {status:"reconciliation_required"};}
  }
  async fetch(request){
-  const env=this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
+  const isolated=this.ctx.id.name===consentTestJournal;
+  const env=isolated?{...this.env,AEGI_STRIPE_TEST_CUSTOMER_ID:consentTestCustomer,AEGI_STRIPE_CUSTOMER_REF:"consent-qualification-v1",AEGI_STRIPE_DRAFT_BILLING:"0"}:this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
    if(url.pathname==="/sandbox/stripe/qualification"||url.pathname==="/sandbox/stripe/qualification/webhook"){
@@ -139,11 +142,16 @@ export default {async fetch(request,env){
    const raw=await request.text();if(raw.length>4096)return reply(400,{error:"invalid request"});
    const e=JSON.parse(raw);
    if(e.subject!==env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST||e.period!==new Date().toISOString().slice(0,7))return reply(400,{error:"sandbox subject or period mismatch"});
-   if(path.endsWith("/import")&&(e.customer!==env.AEGI_STRIPE_TEST_CUSTOMER_ID||e.cap!==1000))return reply(400,{error:"sandbox customer or cap mismatch"});
+   if(path.endsWith("/import")&&(e.customer!==consentTestCustomer||e.cap!==1000))return reply(400,{error:"sandbox customer or cap mismatch"});
    const response=await env.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/"+path.split("/").pop(),{method:"POST",headers:{"Content-Type":"application/json","Authorization":auth},body:raw});
    console.log(JSON.stringify({event:"stripe_sandbox_consent",operation:path.split("/").pop(),status:response.status}));
    return response;
   }catch{return reply(503,{error:"consent forwarding unavailable"});}
+ }
+ if(path==="/sandbox/stripe/consent/validate-json"){
+  if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"sandbox isolation required"});
+  const url=new URL(request.url);url.pathname="/sandbox/stripe/validate-json";
+  return journal.getByName(consentTestJournal).fetch(new Request(url,request));
  }
  if(path==="/sandbox/stripe/qualification/webhook")return reply(404,{error:"not found"});
  if(path==="/sandbox/stripe/qualification"){
