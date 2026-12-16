@@ -1,3 +1,4 @@
+import {financialGate} from "./stripe-financial-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson,verdict} from "../x402-worker.mjs";
 import {SandboxUsageLedger} from "./stripe-usage-ledger.mjs";
@@ -91,6 +92,19 @@ export class AegiStripeSandboxJournal extends DurableObject {
      if(error instanceof StripeSandboxDiagnostic)return reply(503,{error:error.code,...(Number.isInteger(error.httpStatus)?{stripe_http_status:error.httpStatus}:{})});
      return reply(503,{error:"stripe_preview_internal_error"});
     }
+   }
+   if(["/sandbox/stripe/validate-json","/sandbox/stripe/verify-transfer"].includes(url.pathname)){
+    if(request.method!=="POST")return reply(405,{error:"POST required"});
+    const auth=request.headers.get("authorization")??"";
+    if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!equal(await digest(auth.slice(7)),env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST))return reply(401,{error:"authorization required"});
+    if(!env.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"financial verifier unavailable"});
+    const subject=await digest(auth.slice(7)),period=new Date().toISOString().slice(0,7);
+    const ok=await financialGate({subject,customer:env.AEGI_STRIPE_TEST_CUSTOMER_ID,period,cap:1000,verify:async evidence=>{
+     const response=await env.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(evidence)});
+     if(!response.ok)throw Error("verification unavailable");
+     return response.json();
+    }});
+    if(!ok)return reply(403,{error:"financial authorization not verified"});
    }
    const cfg={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,tokenDigest:env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST,ledger:this.ledger,validateJson};
    const handler=createSandboxHttpHandler({livemode:false,executeJson:createSandboxJsonBridge(cfg),executeTransfer:createSandboxJsonBridge({...cfg,route:"/verify-transfer",verifyTransfer:verdict})});
