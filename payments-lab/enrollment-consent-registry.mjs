@@ -12,5 +12,16 @@ export class ConsentRegistry {
   if(e.subject!==q.subject||e.period!==q.period||e.customer!==q.customer||e.cap!==q.cap||e.revoked!==false||e.contractAccepted!==true||e.spendingAuthority!==true||e.currency!=="usd"||!Number.isSafeInteger(e.budgetMinor)||e.budgetMinor<q.cap||!Number.isSafeInteger(e.expiresAt)||e.expiresAt<=now)return null;
   return e;
  }
- // Enrollment writes deliberately unavailable until authenticated proof ingestion is qualified.
+ // Only an authenticated operator may import independently verified evidence.
+ insert(e,now=Date.now()){
+  if(!e||! /^[a-f0-9]{64}$/.test(e.subject??"")||! /^cus_[A-Za-z0-9]+$/.test(e.customer??"")||e.period!==new Date(now).toISOString().slice(0,7)||!Number.isInteger(e.cap)||e.cap<100||e.cap>1000||e.contractAccepted!==true||e.spendingAuthority!==true||e.revoked!==false||e.currency!=="usd"||!Number.isSafeInteger(e.budgetMinor)||e.budgetMinor<e.cap||!Number.isSafeInteger(e.expiresAt)||e.expiresAt<=now||e.expiresAt>now+2678400000||! /^seti_[A-Za-z0-9]+$/.test(e.setupIntent??"")||! /^pm_[A-Za-z0-9]+$/.test(e.paymentMethod??"")||! /^[a-f0-9]{64}$/.test(e.contractProofDigest??"")||! /^[a-f0-9]{64}$/.test(e.mandateProofDigest??""))return false;
+  const record=Object.fromEntries(["subject","customer","period","cap","contractAccepted","spendingAuthority","revoked","currency","budgetMinor","expiresAt","setupIntent","paymentMethod","contractProofDigest","mandateProofDigest"].map(k=>[k,e[k]]));
+  this.sql.exec("INSERT INTO consent_evidence(subject,period,evidence) VALUES(?,?,?) ON CONFLICT(subject,period) DO NOTHING",e.subject,e.period,JSON.stringify(record));
+  return this.sql.exec("SELECT changes() AS n").toArray()[0].n===1;
+ }
+ revoke(subject,period){
+  if(!/^[a-f0-9]{64}$/.test(subject??"")||!/^\\d{4}-\\d{2}$/.test(period??""))return false;
+  this.sql.exec("UPDATE consent_evidence SET revoked=1 WHERE subject=? AND period=?",subject,period);
+  return true;
+ }
 }
