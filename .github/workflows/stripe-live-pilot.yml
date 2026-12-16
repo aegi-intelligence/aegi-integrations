@@ -43,6 +43,8 @@ jobs:
           const prepared=await prepare(100);assert.equal(prepared.status,200);
           const proposal=await prepared.json();assert.equal(proposal.proposal.maximum_usage_subtotal_minor,100);assert.equal(proposal.customer_created,false);assert.deepEqual(proposal.required_before_payment,terms.payment_prerequisites);assert.equal(proposal.payment_authorized,false);assert.match(proposal.proposal_digest,/^[a-f0-9]{64}$/);
           assert.equal((await prepare(10001)).status,400);
+          const denied=await fetch(base+'/v1/enrollment/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposal:proposal.proposal})});
+          assert.equal(denied.status,503);assert.equal((await denied.json()).payment_authorized,false);
           const health=await (await fetch(base+'/health')).json();
           assert.equal(health.status,'onboarding_pending');
           assert.equal(health.invitation_required,false);
