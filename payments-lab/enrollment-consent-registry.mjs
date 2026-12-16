@@ -20,7 +20,7 @@ export class ConsentRegistry {
   return this.sql.exec("SELECT changes() AS n").toArray()[0].n===1;
  }
  revoke(subject,period){
-  if(!/^[a-f0-9]{64}$/.test(subject??"")||!/^\\d{4}-\\d{2}$/.test(period??""))return false;
+  if(!/^[a-f0-9]{64}$/.test(subject??"")||!/^\d{4}-\d{2}$/.test(period??""))return false;
   this.sql.exec("UPDATE consent_evidence SET revoked=1 WHERE subject=? AND period=?",subject,period);
   return true;
  }
