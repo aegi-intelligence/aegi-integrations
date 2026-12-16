@@ -11,16 +11,9 @@
     "bindings": [
       {
         "name": "AEGI_CONSENT_REGISTRY",
-        "class_name": "AegiConsentRegistry"
+        "class_name": "AegiStripeSandboxJournal",
+        "script_name": "aegi-stripe-sandbox"
       }
     ]
-  },
-  "migrations": [
-    {
-      "tag": "consent-v1",
-      "new_sqlite_classes": [
-        "AegiConsentRegistry"
-      ]
-    }
-  ]
+  }
 }
