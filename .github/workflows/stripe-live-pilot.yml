@@ -33,6 +33,11 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const base='http://127.0.0.1:8793';
+          const terms=await (await fetch(base+'/v1/contract-terms')).json();
+          assert.equal(terms.unit_minor,1);
+          assert.equal(terms.status,'proposal_not_binding');
+          assert.equal(terms.payment_authorized,false);
+          assert.equal(terms.automatic_registration,false);
           const health=await (await fetch(base+'/health')).json();
           assert.equal(health.status,'onboarding_pending');
           assert.equal(health.invitation_required,false);
