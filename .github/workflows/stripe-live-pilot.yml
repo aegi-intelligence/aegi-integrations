@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test stripe-live/pilot.test.mjs stripe-live/enrollment-live.test.mjs
+      - run: node --test stripe-live/pilot.test.mjs stripe-live/enrollment-live.test.mjs stripe-live/checkout-acquisition.test.mjs
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npx --no-install wrangler deploy --config stripe-live/wrangler.jsonc --dry-run --outdir /tmp/aegi-stripe-live-build
       - name: Runtime fail-closed smoke (no Stripe calls)
