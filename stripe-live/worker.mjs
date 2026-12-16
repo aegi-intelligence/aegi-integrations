@@ -108,6 +108,8 @@ export class AegiLivePilotJournal extends DurableObject{
     if(this.ledger.count()<50)return reply(409,{error:"below minimum invoice"});
     if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)return reply(409,{error:"legacy invoice exists"});
     await this.ledger.seal();
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+    this.ledger.atomic(()=>{if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)throw Error("legacy invoice exists");this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,\'automatic\') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="automatic")throw Error("legacy billing reserved");});
     return reply(200,await collectAuthorizedBatch({ledger:this.ledger,evidence,apiKey:e.AEGI_LIVE_STRIPE_KEY,enabled:true}));
    }
    if(op==="draft"){
@@ -116,6 +118,8 @@ export class AegiLivePilotJournal extends DurableObject{
     if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
     if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice"});
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+    this.ledger.atomic(()=>{this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,\'manual\') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="manual")throw Error("automatic billing reserved");});
     return reply(200,await makeDraft({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    return reply(404,{error:"not found"});
