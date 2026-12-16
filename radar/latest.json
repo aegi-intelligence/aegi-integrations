@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-15T19:40:07.921193+00:00",
+  "timestamp": "2026-12-16T07:11:26.477621+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 23,
+  "unique_signals": 26,
   "topics": {
     "json_structure": {
       "sample_count_30d": 16,
       "last_7d": 15,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 4,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/klarlabs-studio/axi-go/issues/63",
-        "https://github.com/pollinations/pollinations/issues/23105",
-        "https://github.com/Signi-AI/Afya-City/issues/8",
-        "https://github.com/shevchenkcoigor/eng/issues/15",
-        "https://github.com/JamalLyons/ferros/issues/1057"
+        "https://github.com/thyllabs/sampleNquotation/issues/7",
+        "https://github.com/QwenLM/qwen-code/issues/20870",
+        "https://github.com/cyberhatc/TarangaMap/issues/7",
+        "https://github.com/nuphos/nuphos/issues/7345",
+        "https://github.com/garvitsingh171/vaartiva/issues/89"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
+      "sample_count_30d": 11,
+      "last_7d": 11,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 9,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/eclipse-dataspace-dcp/decentralized-claims-protocol/issues/281",
-        "https://github.com/StellarIQLabs/stellariq-data/issues/128",
-        "https://github.com/1cadumagalhaes/airsql/issues/74",
-        "https://github.com/LadybirdBrowser/ladybird/issues/18620",
-        "https://github.com/rprouse/couloir/issues/81"
+        "https://github.com/SeniorGIS-MohamedOmar/geocamera./issues/1",
+        "https://github.com/romalopes/beachvolleyballhub_api/issues/288",
+        "https://github.com/merickvaughn/lifting-logbook/issues/2484",
+        "https://github.com/dannykwan6-code/fez-asset-workflow-studio/issues/1",
+        "https://github.com/dahai80/fusion-contracts/issues/8"
       ]
     },
     "workflow_reliability": {
@@ -74,21 +74,16 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/researchbricks/brick-specification/issues/13",
-        "https://github.com/sezzlee/patina/issues/3"
-      ]
+      "sources": [],
+      "evidence": []
     }
   },
   "external_messages_sent": 0,
