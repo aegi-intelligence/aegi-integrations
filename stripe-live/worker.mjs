@@ -1,3 +1,4 @@
+import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
 import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
 import {authorizeEnrollment} from "./enrollment-gate.mjs";
@@ -6,7 +7,7 @@ import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
 import {stripeClient,assertCustomer,makeDraft,qualifyLiveReadOnly,reconcileInvoiceReadOnly} from "./pilot-invoice.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
-const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft|reconcile)$/;
+const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft|reconcile|collect)$/;
 const configChecks=e=>{
  let bindingsValid=false;
  try{const b=JSON.parse(e.AEGI_LIVE_CLIENT_BINDINGS??"null");bindingsValid=!!b&&typeof b==="object"&&!Array.isArray(b)&&Object.keys(b).length<=20&&Object.entries(b).every(([k,v])=>/^cus_[A-Za-z0-9]{1,128}:\d{4}-(?:0[1-9]|1[0-2])$/.test(k)&&typeof v==="string"&&hex.test(v)&&!equal(v,e.AEGI_LIVE_ADMIN_DIGEST));}catch{}
@@ -97,7 +98,13 @@ export class AegiLivePilotJournal extends DurableObject{
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
     return reply(200,await reconcileInvoiceReadOnly({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
+   if(op==="collect"){
+    if(e.AEGI_LIVE_COLLECTION_ENABLED!=="1")return reply(503,{error:"collection disabled"});
+    // No collection from an operator assertion alone; acquisition must supply verified evidence.
+    return reply(503,{error:"verified autonomous consent acquisition not yet provisioned"});
+   }
    if(op==="draft"){
+    if(e.AEGI_LIVE_COLLECTION_ENABLED==="1")return reply(409,{error:"manual draft disabled while automatic collection configured"});
     if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
     if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice; manual waiver or agreed carryover required"});
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
