@@ -154,7 +154,8 @@ jobs:
           digest=$(printf %s "$token" | sha256sum | cut -d' ' -f1)
           admin=synthetic-local-admin-token-0987654321
           admin_digest=$(printf %s "$admin" | sha256sum | cut -d' ' -f1)
-          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.jsonc --local --ip 127.0.0.1 --port 8790 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox --var AEGI_STRIPE_ADMIN_TOKEN_DIGEST:"$admin_digest" > /tmp/aegi-stripe-local.log 2>&1 &
+          node -e 'const fs=require("node:fs");const c=JSON.parse(fs.readFileSync("payments-lab/wrangler.stripe-sandbox.jsonc","utf8"));delete c.services;fs.writeFileSync("payments-lab/wrangler.stripe-sandbox.ci.json",JSON.stringify(c))'
+          npx --no-install wrangler dev --config payments-lab/wrangler.stripe-sandbox.ci.json --local --ip 127.0.0.1 --port 8790 --var AEGI_STRIPE_SANDBOX_ONLY:1 --var AEGI_STRIPE_CLIENT_TOKEN_DIGEST:"$digest" --var AEGI_STRIPE_CUSTOMER_REF:ci-sandbox --var AEGI_STRIPE_ADMIN_TOKEN_DIGEST:"$admin_digest" > /tmp/aegi-stripe-local.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; cat /tmp/aegi-stripe-local.log' EXIT
           for i in $(seq 1 45); do
