@@ -15,7 +15,7 @@ async function body(r){
  const bytes=new Uint8Array(total);let n=0;for(const c of chunks){bytes.set(c,n);n+=c.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
-const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",automatic_registration:false,payment_authorized:false};
+const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",payment_prerequisites:{contract_acceptance:"verified",agent_spending_authority:"verified",payment_method_authorization:"verified",budget_limit:"enforced",all_required:true},automatic_registration:false,payment_authorized:false};
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
@@ -63,7 +63,7 @@ export default {async fetch(r,e){
    const input=JSON.parse(await body(r));
    if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["terms_version","cap"].includes(k))||input.terms_version!==publicContract.version||!Number.isInteger(input.cap)||input.cap<100||input.cap>10000)return reply(400,{error:"invalid enrollment proposal"});
    const proposal={terms_version:publicContract.version,period:new Date().toISOString().slice(0,7),cap:input.cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:input.cap,taxes_may_apply:true};
-   return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",customer_created:false,payment_authorized:false,execution_authorized:false});
+   return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",required_before_payment:publicContract.payment_prerequisites,customer_created:false,payment_authorized:false,execution_authorized:false});
   }catch{return reply(400,{error:"invalid enrollment proposal"});}
  }
  if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
