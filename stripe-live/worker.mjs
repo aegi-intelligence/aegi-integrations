@@ -38,12 +38,25 @@ export class AegiLivePilotJournal extends DurableObject{
  async alarm(){
   const c=this.ledger.contract;
   if(!c||!enabled(this.env)||c.period>=new Date().toISOString().slice(0,7)||this.ledger.count()<50)return;
-  // Do not debit until autonomous collection authorization and revocation semantics are qualified.
   await this.ledger.seal();
-  await this.ctx.storage.put("monthly_close_status",{period:c.period,status:"sealed_pending_verified_collection",count:this.ledger.count()});
+  const e=this.env;
+  const response=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+c.token_digest+":"+c.period).fetch(new Request("https://internal/internal/consent/alarm-evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:c.token_digest,period:c.period,customer:c.customer,agreement_digest:c.agreement_digest})}));
+  if(!response.ok){await this.ctx.storage.put("monthly_close_status",{period:c.period,status:"authorization_unavailable"});return;}
+  const evidence=await response.json();
+  if(evidence.customer!==c.customer||evidence.contractProofDigest!==c.agreement_digest||evidence.cap!==c.cap||evidence.expiresAt<=Date.now())return;
+  this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+  this.ledger.atomic(()=>{if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)throw Error("legacy invoice exists");this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,'automatic') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="automatic")throw Error("legacy billing reserved");});
+  const result=await collectAuthorizedBatch({ledger:this.ledger,evidence,apiKey:e.AEGI_LIVE_STRIPE_KEY,enabled:true});
+  await this.ctx.storage.put("monthly_close_status",{period:c.period,...result});
  }
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
+  if(path==="/internal/consent/alarm-evidence"){
+   if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
+   try{const input=JSON.parse(await body(r));const record=this.registry.read(input.subject,input.period);
+   if(!record||record.customer!==input.customer||record.contractProofDigest!==input.agreement_digest)return reply(403,{error:"consent unavailable"});
+   return reply(200,record);}catch{return reply(403,{error:"consent unavailable"});}
+  }
   if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify","/internal/consent/collection-evidence"].includes(path)){
    if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
    try{
