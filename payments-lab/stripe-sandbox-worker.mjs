@@ -47,6 +47,15 @@ export class AegiStripeSandboxJournal extends DurableObject {
   const env=isolated?{...this.env,AEGI_STRIPE_TEST_CUSTOMER_ID:consentTestCustomer,AEGI_STRIPE_CUSTOMER_REF:"consent-qualification-v1",AEGI_STRIPE_DRAFT_BILLING:"0"}:this.env;if(!enabled(env))return reply(503,{error:"sandbox disabled"});
   try{
    const url=new URL(request.url);
+   if(isolated&&url.pathname==="/sandbox/stripe/consent/ledger"){
+    if(request.method!=="POST")return reply(405,{error:"POST required"});
+    const auth=request.headers.get("authorization")??"";
+    if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_CONSENT_ADMIN_DIGEST??"")||equal(env.AEGI_CONSENT_ADMIN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_CONSENT_ADMIN_DIGEST))return reply(403,{error:"operator authorization required"});
+    const month=new Date().toISOString().slice(0,7);
+    const p={livemode:false,customerRef:env.AEGI_STRIPE_CUSTOMER_REF,month};
+    const aggregation=buildSandboxPreview({...p,events:this.ledger.completedEvents(p)});
+    return reply(200,{livemode:false,month,count:aggregation.count,total_minor:aggregation.total_minor,currency:"usd"});
+   }
    if(url.pathname==="/sandbox/stripe/qualification"||url.pathname==="/sandbox/stripe/qualification/webhook"){
     if(!qualificationEnabled(env))return reply(503,{error:"qualification disabled"});
     if(request.method!=="POST")return reply(405,{error:"POST required"});
@@ -160,6 +169,10 @@ export default {async fetch(request,env){
    console.log(JSON.stringify({event:"stripe_sandbox_consent",operation:path.split("/").pop(),status:response.status}));
    return response;
   }catch{return reply(503,{error:"consent forwarding unavailable"});}
+ }
+ if(path==="/sandbox/stripe/consent/ledger"){
+  if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"sandbox isolation required"});
+  return journal.getByName(consentTestJournal).fetch(request);
  }
  if(path==="/sandbox/stripe/consent/validate-json"){
   if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"sandbox isolation required"});
