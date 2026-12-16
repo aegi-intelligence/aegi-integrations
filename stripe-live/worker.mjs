@@ -1,3 +1,4 @@
+import {authorizeEnrollment} from "./enrollment-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
@@ -15,6 +16,7 @@ async function body(r){
  const bytes=new Uint8Array(total);let n=0;for(const c of chunks){bytes.set(c,n);n+=c.length;}
  return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
 }
+const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1,billable:"completed PASS or FAIL validation",replay_billed_minor:0,invalid_input_billed_minor:0,period:"UTC calendar month",usage_cap:{minimum:100,maximum:10000,selected_by:"customer_subject_to_approval"},renewal:"explicit consent required",collection:"not enabled",enrollment:"administrator approval currently required",status:"proposal_not_binding",payment_prerequisites:{contract_acceptance:"verified",agent_spending_authority:"verified",payment_method_authorization:"verified",budget_limit:"enforced",all_required:true},automatic_registration:false,payment_authorized:false};
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
@@ -56,6 +58,30 @@ export class AegiLivePilotJournal extends DurableObject{
 }
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
+ if(r.method==="GET"&&path==="/v1/contract-terms")return reply(200,publicContract);
+ if(r.method==="POST"&&path==="/v1/enrollment/authorize"){
+  // No buyer-supplied evidence is trusted. The private verifier binding is not provisioned by this release.
+  if(e.AEGI_AUTONOMOUS_ENROLLMENT!=="1"||!e.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"verified enrollment unavailable",payment_authorized:false});
+  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
+  try{
+   const input=JSON.parse(await body(r));
+   if(!input||Object.keys(input).some(k=>!["proposal"].includes(k))||input.proposal?.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
+   const subject=await digest(token);
+   const ok=await authorizeEnrollment({proposal:input.proposal,subject,verify:async({proposal,subject})=>{
+    const response=await e.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/verify",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal,subject})});
+    if(!response.ok)throw Error("verification unavailable");return response.json();
+   }});
+   return reply(ok?200:403,{status:ok?"eligible_for_enrollment":"authorization_not_verified",customer_created:false,payment_authorized:false,execution_authorized:false});
+  }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
+ }
+ if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
+  try{
+   const input=JSON.parse(await body(r));
+   if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["terms_version","cap"].includes(k))||input.terms_version!==publicContract.version||!Number.isInteger(input.cap)||input.cap<100||input.cap>10000)return reply(400,{error:"invalid enrollment proposal"});
+   const proposal={terms_version:publicContract.version,period:new Date().toISOString().slice(0,7),cap:input.cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:input.cap,taxes_may_apply:true};
+   return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",required_before_payment:publicContract.payment_prerequisites,customer_created:false,payment_authorized:false,execution_authorized:false});
+  }catch{return reply(400,{error:"invalid enrollment proposal"});}
+ }
  if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false});
  const m=path.match(route);if(!m||r.method!=="POST")return reply(404,{error:"not found"});
  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"pilot unavailable"});

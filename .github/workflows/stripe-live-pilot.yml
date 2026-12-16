@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test stripe-live/pilot.test.mjs
+      - run: node --test stripe-live/pilot.test.mjs stripe-live/enrollment-gate.test.mjs stripe-live/enrollment-verifier.test.mjs
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npx --no-install wrangler deploy --config stripe-live/wrangler.jsonc --dry-run --outdir /tmp/aegi-stripe-live-build
       - name: Runtime fail-closed smoke (no Stripe calls)
@@ -33,6 +33,18 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const base='http://127.0.0.1:8793';
+          const terms=await (await fetch(base+'/v1/contract-terms')).json();
+          assert.equal(terms.unit_minor,1);
+          assert.equal(terms.status,'proposal_not_binding');
+          assert.equal(terms.payment_authorized,false);
+          assert.deepEqual(terms.payment_prerequisites,{contract_acceptance:'verified',agent_spending_authority:'verified',payment_method_authorization:'verified',budget_limit:'enforced',all_required:true});
+          assert.equal(terms.automatic_registration,false);
+          const prepare=async cap=>fetch(base+'/v1/enrollment/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({terms_version:terms.version,cap})});
+          const prepared=await prepare(100);assert.equal(prepared.status,200);
+          const proposal=await prepared.json();assert.equal(proposal.proposal.maximum_usage_subtotal_minor,100);assert.equal(proposal.customer_created,false);assert.deepEqual(proposal.required_before_payment,terms.payment_prerequisites);assert.equal(proposal.payment_authorized,false);assert.match(proposal.proposal_digest,/^[a-f0-9]{64}$/);
+          assert.equal((await prepare(10001)).status,400);
+          const denied=await fetch(base+'/v1/enrollment/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proposal:proposal.proposal})});
+          assert.equal(denied.status,503);assert.equal((await denied.json()).payment_authorized,false);
           const health=await (await fetch(base+'/health')).json();
           assert.equal(health.status,'onboarding_pending');
           assert.equal(health.invitation_required,false);
