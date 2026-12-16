@@ -1,5 +1,13 @@
+import {ConsentRegistry} from "./enrollment-consent-registry.mjs";
 import {verifyStripeSetup} from "./stripe-enrollment-evidence.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
+export class AegiConsentRegistry {
+ constructor(ctx){this.registry=new ConsentRegistry(ctx.storage.sql);}
+ async fetch(request){
+  if(new URL(request.url).pathname!=="/evidence"||request.method!=="POST")return reply(404,{error:"not found"});
+  try{const evidence=this.registry.read(await request.json());return evidence?reply(200,evidence):reply(403,{error:"consent unavailable"});}catch{return reply(503,{error:"registry unavailable"});}
+ }
+}
 export default {
  async fetch(request,env){
   const url=new URL(request.url);
@@ -9,7 +17,8 @@ export default {
    const raw=await request.text();if(raw.length>2048)return reply(400,{error:"invalid request"});
    const q=JSON.parse(raw),now=Date.now();
    if(!q||! /^[a-f0-9]{64}$/.test(q.subject??"")||! /^cus_[A-Za-z0-9]+$/.test(q.customer??"")||q.period!==new Date(now).toISOString().slice(0,7)||!Number.isInteger(q.cap)||q.cap<100||q.cap>1000)return reply(400,{error:"invalid request"});
-   const response=await env.AEGI_CONSENT_REGISTRY.fetch("https://internal/evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:q.subject,customer:q.customer,period:q.period,cap:q.cap})});
+   const registry=env.AEGI_CONSENT_REGISTRY.getByName?env.AEGI_CONSENT_REGISTRY.getByName("sandbox-consent-v1"):env.AEGI_CONSENT_REGISTRY;
+   const response=await registry.fetch("https://internal/evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:q.subject,customer:q.customer,period:q.period,cap:q.cap})});
    if(!response.ok)return reply(403,{error:"consent unavailable"});
    const e=await response.json();
    if(!e||e.subject!==q.subject||e.customer!==q.customer||e.period!==q.period||e.cap!==q.cap||e.contractAccepted!==true||e.spendingAuthority!==true||e.revoked!==false||e.currency!=="usd"||!Number.isSafeInteger(e.budgetMinor)||e.budgetMinor<q.cap||!Number.isSafeInteger(e.expiresAt)||e.expiresAt<=now)return reply(403,{error:"consent not verified"});
