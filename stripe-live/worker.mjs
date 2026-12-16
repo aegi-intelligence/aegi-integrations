@@ -30,6 +30,18 @@ const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.registry=new LiveConsentRegistry(ctx.storage.sql);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
+ async scheduleClose(period){
+  const [year,month]=period.split("-").map(Number);
+  const close=Date.UTC(year,month,1,0,1);
+  if(close>Date.now())await this.ctx.storage.setAlarm(close);
+ }
+ async alarm(){
+  const c=this.ledger.contract;
+  if(!c||!enabled(this.env)||c.period>=new Date().toISOString().slice(0,7)||this.ledger.count()<50)return;
+  // Do not debit until autonomous collection authorization and revocation semantics are qualified.
+  await this.ledger.seal();
+  await this.ctx.storage.put("monthly_close_status",{period:c.period,status:"sealed_pending_verified_collection",count:this.ledger.count()});
+ }
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
   if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify","/internal/consent/collection-evidence"].includes(path)){
@@ -60,6 +72,7 @@ export class AegiLivePilotJournal extends DurableObject{
     if(!v.ok)return reply(403,{error:"consent unavailable"});const evidence=await v.json();
     if(evidence.customer!==input.customer||!hex.test(evidence.agreement_digest??"")||!await authorizeEnrollment({proposal:p,subject,verify:async()=>evidence}))return reply(403,{error:"authorization not verified"});
     const result=this.ledger.enroll({customer:input.customer,period:p.period,token_digest:subject,agreement_digest:evidence.agreement_digest,cap:p.cap});
+    if(result.enabled)await this.scheduleClose(p.period);
     return reply(200,{...result,status:"enrolled",execution_authorized:result.enabled,payment_authorized:false,customer_created:false});
    }catch{return reply(409,{error:"enrollment not confirmed"});}
   }
