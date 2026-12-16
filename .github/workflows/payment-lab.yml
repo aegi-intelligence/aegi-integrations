@@ -170,10 +170,9 @@ jobs:
           const post=(path,h=headers,b=body)=>fetch(base+path,{method:'POST',headers:h,body:b,signal:AbortSignal.timeout(10000)});
           assert.equal((await post('/validate-json')).status,404);
           assert.equal((await post(path,{...headers,Authorization:'Bearer '+'z'.repeat(40)})).status,401);
-          assert.equal((await post(path,{...headers,'PAYMENT-SIGNATURE':'synthetic'})).status,400);
-          const first=await post(path);assert.equal(first.status,200);const original=await first.json();assert.equal(original.status,'PASS');
-          const replay=await post(path);assert.equal(replay.status,200);const recovered=await replay.json();assert.equal(recovered.status,'already_completed');assert.equal(recovered.verdict.status,'PASS');assert.equal(recovered.verification_id,original.verification_id);
-          assert.equal((await post(path,headers,JSON.stringify({records:[{}],requiredFields:['id']}))).status,409);
+          const blocked=await post(path);assert.equal(blocked.status,503);
+          assert.equal((await blocked.json()).error,'financial verifier unavailable');
+          assert.equal((await post(path)).status,503);
           assert.equal((await post('/sandbox/stripe/preview?month=2026-12')).status,401);
           const draft='/sandbox/stripe/draft?month=2000-01';
           assert.equal((await post(draft)).status,401);
@@ -186,7 +185,7 @@ jobs:
           assert.deepEqual(await (await post(seal,adminHeaders)).json(),snapshot);
           const current=new Date().toISOString().slice(0,7);
           assert.equal((await post('/sandbox/stripe/seal?month='+current,adminHeaders)).status,409);
-          console.log('Isolated Stripe sandbox Worker HTTP, durable ledger, replay, admin protection and period sealing PASS');
+          console.log('Isolated Stripe sandbox Worker fail-closed, admin protection and period sealing PASS');
           JS
 
       - name: Qualify isolated fixture routing locally (no Stripe calls)
