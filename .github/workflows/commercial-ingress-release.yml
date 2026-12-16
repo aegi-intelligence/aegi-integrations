@@ -6,6 +6,9 @@ on:
     branches: [main]
     paths:
       - worker.mjs
+      - payments-lab/workflow-commercial-discovery.mjs
+      - payments-lab/stripe-b2b-discovery.mjs
+      - broadcast/commercial-offers.json
       - .github/workflows/commercial-ingress-release.yml
 permissions:
   contents: read
@@ -40,6 +43,12 @@ jobs:
               const r=await request(path);assert.equal(r.status,200,path);assert.equal(r.headers.get('access-control-allow-origin'),'*',path);
             }
             const manifest=await request('/.well-known/x402.json');assert.equal(manifest.status,production?200:503);assert.equal(manifest.headers.get('access-control-allow-origin'),'*');
+            if(production){
+              const d=await request('/discover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'json validation',protocols:['https'],max_cost_usd:49})});
+              assert.equal(d.status,200);const candidates=(await d.json()).candidates;
+              assert.ok(candidates.some(o=>o.id==='aegi-intelligence/workflow-guard-v1'&&o.payment_authorized===false),'Workflow Guard discovery not deployed');
+              assert.ok(candidates.some(o=>o.id==='aegi-intelligence/stripe-json-b2b'&&o.payment_authorized===false),'Stripe B2B discovery not deployed');
+            }
             const e=await request('/execute');assert.equal(e.status,200);const plan=await e.json();assert.equal(plan.recommended_option,production?'direct_x402':'apify');assert.equal(Boolean(plan.direct_x402),production);assert.equal(plan.payment_authorized,false);
             const m=await request('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'prepare_json_validation',arguments:synthetic}})});
             assert.equal(m.status,200);const result=(await m.json()).result;const p=result.structuredContent;assert.equal(p.recommended_option,production?'direct_x402':'apify');assert.equal(p.payment_authorized,false);assert.equal(p.execution_authorized,false);assert.equal(p.choose_one,true);assert.equal(Boolean(p.direct_x402),production);
