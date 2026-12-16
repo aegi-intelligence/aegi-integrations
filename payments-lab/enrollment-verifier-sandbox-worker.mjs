@@ -33,7 +33,7 @@ export default {
   if(["/import","/revoke"].includes(url.pathname)&&request.method==="POST"){
    if(!await adminAuthorized(request,env))return reply(403,{error:"operator authorization required"});
    if(!env.AEGI_CONSENT_REGISTRY?.getByName)return reply(503,{error:"registry unavailable"});
-   return env.AEGI_CONSENT_REGISTRY.getByName("sandbox-consent-v1").fetch(request);
+   return env.AEGI_CONSENT_REGISTRY.getByName("sandbox-consent-v1").consentEvidence(request);
   }
   if(url.pathname!=="/verify"||request.method!=="POST")return reply(404,{error:"not found"});
   if(!env.AEGI_CONSENT_REGISTRY||!env.AEGI_STRIPE_TEST_KEY)return reply(503,{error:"trusted evidence adapters not provisioned"});
@@ -42,7 +42,8 @@ export default {
    const q=JSON.parse(raw),now=Date.now();
    if(!q||! /^[a-f0-9]{64}$/.test(q.subject??"")||! /^cus_[A-Za-z0-9]+$/.test(q.customer??"")||q.period!==new Date(now).toISOString().slice(0,7)||!Number.isInteger(q.cap)||q.cap<100||q.cap>1000)return reply(400,{error:"invalid request"});
    const registry=env.AEGI_CONSENT_REGISTRY.getByName?env.AEGI_CONSENT_REGISTRY.getByName("sandbox-consent-v1"):env.AEGI_CONSENT_REGISTRY;
-   const response=await registry.fetch("https://internal/evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:q.subject,customer:q.customer,period:q.period,cap:q.cap})});
+   const evidenceRequest=new Request("https://internal/evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:q.subject,customer:q.customer,period:q.period,cap:q.cap})});
+   const response=await (registry.consentEvidence?registry.consentEvidence(evidenceRequest):registry.fetch(evidenceRequest));
    if(!response.ok)return reply(403,{error:"consent unavailable"});
    const e=await response.json();
    if(!e||e.subject!==q.subject||e.customer!==q.customer||e.period!==q.period||e.cap!==q.cap||e.contractAccepted!==true||e.spendingAuthority!==true||e.revoked!==false||e.currency!=="usd"||!Number.isSafeInteger(e.budgetMinor)||e.budgetMinor<q.cap||!Number.isSafeInteger(e.expiresAt)||e.expiresAt<=now)return reply(403,{error:"consent not verified"});
