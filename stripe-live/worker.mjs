@@ -5,7 +5,7 @@ import {authorizeEnrollment} from "./enrollment-gate.mjs";
 import {DurableObject} from "cloudflare:workers";
 import {validateJson} from "../x402-worker.mjs";
 import {PilotLedger,hex,customerId,digest,equal} from "./pilot-ledger.mjs";
-import {stripeClient,assertCustomer,qualifyLiveReadOnly,reconcileInvoiceReadOnly} from "./pilot-invoice.mjs";
+import {stripeClient,assertCustomer,makeDraft,qualifyLiveReadOnly,reconcileInvoiceReadOnly} from "./pilot-invoice.mjs";
 const reply=(status,data)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const route=/^\/v1\/customers\/(cus_[A-Za-z0-9]{1,128})\/(\d{4}-(?:0[1-9]|1[0-2]))\/(validate-json|enroll|stop|usage|draft|reconcile|collect)$/;
 const configChecks=e=>{
@@ -99,11 +99,14 @@ export class AegiLivePilotJournal extends DurableObject{
     return reply(200,await reconcileInvoiceReadOnly({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    if(op==="collect"){
-    // No collection from an operator assertion alone; acquisition must supply verified evidence.
+    // Collection is deliberately unavailable until authenticated buyer consent is provisioned.
     return reply(503,{error:"verified autonomous consent acquisition not yet provisioned"});
    }
    if(op==="draft"){
-    return reply(409,{error:"new manual drafts retired; use authorized collection"});
+    if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
+    if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice"});
+    const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+    return reply(200,await makeDraft({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    return reply(404,{error:"not found"});
   }catch{return reply(409,{error:"operation not confirmed; inspect contract and original batch before retry"});}
@@ -143,7 +146,7 @@ export default {async fetch(r,e){
    return reply(200,{proposal,proposal_digest:await digest(JSON.stringify(proposal)),status:"prepared_not_enrolled",required_before_payment:publicContract.payment_prerequisites,customer_created:false,payment_authorized:false,execution_authorized:false});
   }catch{return reply(400,{error:"invalid enrollment proposal"});}
  }
- if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:false,collection_enabled:false,configuration_checks:configChecks(e)});
+ if(r.method==="GET"&&(path==="/"||path==="/health"))return reply(200,{...terms,status:enabled(e)?"open_onboarding_request":"onboarding_pending",usage_enabled:enabled(e),draft_enabled:enabled(e)&&e.AEGI_LIVE_DRAFT_ENABLED==="1",collection_enabled:false,configuration_checks:configChecks(e)});
  if(path==="/operator/qualify"&&r.method==="POST"){
   const t=tokenOf(r),c=configChecks(e);
   if(!t||!c.admin_digest_valid||!equal(await digest(t),e.AEGI_LIVE_ADMIN_DIGEST))return reply(401,{error:"administrator required"});
