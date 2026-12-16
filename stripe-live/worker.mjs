@@ -1,3 +1,4 @@
+import {readCompletedSetup} from "./checkout-acquisition.mjs";
 import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
 import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
@@ -29,9 +30,34 @@ const publicContract={version:"aegi-b2b-v2-proposal",currency:"usd",unit_minor:1
 const terms={service:"AEGI JSON integrity validation",currency:"usd",unit_minor:1,billing:"B2B contracted usage, manual invoice review",automatic_collection:false,automatic_renewal:false,invitation_required:false,onboarding_method:"contact_for_contract_approval",automatic_registration:false,onboarding:"aegi.intelligence@proton.me"};
 export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.registry=new LiveConsentRegistry(ctx.storage.sql);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
+ async scheduleClose(period){
+  const [year,month]=period.split("-").map(Number);
+  const close=Date.UTC(year,month,1,0,1);
+  if(close>Date.now())await this.ctx.storage.setAlarm(close);
+ }
+ async alarm(){
+  const c=this.ledger.contract;
+  if(!c||!enabled(this.env)||c.period>=new Date().toISOString().slice(0,7)||this.ledger.count()<50)return;
+  await this.ledger.seal();
+  const e=this.env;
+  const response=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+c.token_digest+":"+c.period).fetch(new Request("https://internal/internal/consent/alarm-evidence",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({subject:c.token_digest,period:c.period,customer:c.customer,agreement_digest:c.agreement_digest})}));
+  if(!response.ok){await this.ctx.storage.put("monthly_close_status",{period:c.period,status:"authorization_unavailable"});return;}
+  const evidence=await response.json();
+  if(evidence.customer!==c.customer||evidence.contractProofDigest!==c.agreement_digest||evidence.cap!==c.cap||evidence.expiresAt<=Date.now())return;
+  this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+  this.ledger.atomic(()=>{if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)throw Error("legacy invoice exists");this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,'automatic') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="automatic")throw Error("legacy billing reserved");});
+  const result=await collectAuthorizedBatch({ledger:this.ledger,evidence,apiKey:e.AEGI_LIVE_STRIPE_KEY,enabled:true});
+  await this.ctx.storage.put("monthly_close_status",{period:c.period,...result});
+ }
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
-  if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify"].includes(path)){
+  if(path==="/internal/consent/alarm-evidence"){
+   if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
+   try{const input=JSON.parse(await body(r));const record=this.registry.read(input.subject,input.period);
+   if(!record||record.customer!==input.customer||record.contractProofDigest!==input.agreement_digest)return reply(403,{error:"consent unavailable"});
+   return reply(200,record);}catch{return reply(403,{error:"consent unavailable"});}
+  }
+  if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify","/internal/consent/collection-evidence"].includes(path)){
    if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
    try{
     const input=JSON.parse(await body(r)),subject=input.subject,period=input.period??input.proposal?.period;
@@ -45,6 +71,7 @@ export class AegiLivePilotJournal extends DurableObject{
      return evidence?reply(200,{...evidence,customer:record.customer,agreement_digest:record.contractProofDigest}):reply(403,{error:"authorization not verified"});
     }
     const token=tokenOf(r);if(!token||!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"administrator required"});
+    if(path.endsWith("/collection-evidence")){const record=this.registry.read(subject,period);return record?reply(200,record):reply(403,{error:"consent unavailable"});}
     if(path.endsWith("/import"))return reply(201,{registered:this.registry.import(input)});
     this.registry.revoke(subject,period);return reply(200,{revoked:true});
    }catch{return reply(409,{error:"consent operation not confirmed"});}
@@ -58,6 +85,7 @@ export class AegiLivePilotJournal extends DurableObject{
     if(!v.ok)return reply(403,{error:"consent unavailable"});const evidence=await v.json();
     if(evidence.customer!==input.customer||!hex.test(evidence.agreement_digest??"")||!await authorizeEnrollment({proposal:p,subject,verify:async()=>evidence}))return reply(403,{error:"authorization not verified"});
     const result=this.ledger.enroll({customer:input.customer,period:p.period,token_digest:subject,agreement_digest:evidence.agreement_digest,cap:p.cap});
+    if(result.enabled)await this.scheduleClose(p.period);
     return reply(200,{...result,status:"enrolled",execution_authorized:result.enabled,payment_authorized:false,customer_created:false});
    }catch{return reply(409,{error:"enrollment not confirmed"});}
   }
@@ -99,13 +127,25 @@ export class AegiLivePilotJournal extends DurableObject{
     return reply(200,await reconcileInvoiceReadOnly({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    if(op==="collect"){
-    // Collection is deliberately unavailable until authenticated buyer consent is provisioned.
-    return reply(503,{error:"verified autonomous consent acquisition not yet provisioned"});
+    const v=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+c.token_digest+":"+period).fetch(new Request("https://internal/internal/consent/collection-evidence",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({subject:c.token_digest,period})}));
+    if(!v.ok)return reply(403,{error:"verified consent required"});
+    const evidence=await v.json();
+    if(evidence.customer!==customer||evidence.contractProofDigest!==c.agreement_digest||evidence.cap!==c.cap||evidence.expiresAt<=Date.now())return reply(403,{error:"consent mismatch"});
+    if(this.ledger.count()<50)return reply(409,{error:"below minimum invoice"});
+    if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)return reply(409,{error:"legacy invoice exists"});
+    await this.ledger.seal();
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+    this.ledger.atomic(()=>{if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)throw Error("legacy invoice exists");this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,\'automatic\') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="automatic")throw Error("legacy billing reserved");});
+    return reply(200,await collectAuthorizedBatch({ledger:this.ledger,evidence,apiKey:e.AEGI_LIVE_STRIPE_KEY,enabled:true}));
    }
    if(op==="draft"){
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS automatic_collection (batch TEXT PRIMARY KEY, started INTEGER NOT NULL, invoice TEXT, item TEXT)");
+    if(this.ledger.sql.exec("SELECT batch FROM automatic_collection LIMIT 1").toArray().length)return reply(409,{error:"automatic collection already initiated"});
     if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
     if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice"});
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS billing_mode (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mode TEXT NOT NULL)");
+    this.ledger.atomic(()=>{this.ledger.sql.exec("INSERT INTO billing_mode VALUES(1,\'manual\') ON CONFLICT(singleton) DO NOTHING");if(this.ledger.sql.exec("SELECT mode FROM billing_mode WHERE singleton=1").toArray()[0].mode!=="manual")throw Error("automatic billing reserved");});
     return reply(200,await makeDraft({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    return reply(404,{error:"not found"});
@@ -138,6 +178,19 @@ export default {async fetch(r,e){
    return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+verified.customer+":"+input.proposal.period).fetch(new Request("https://internal/internal/enroll-verified",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal:input.proposal,customer:verified.customer})}));
   }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
  }
+ if(r.method==="POST"&&["/v1/enrollment/setup","/v1/enrollment/setup-status"].includes(path)){
+  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"enrollment unavailable"});
+  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
+  try{
+   const subject=await digest(token),input=JSON.parse(await body(r)),cap=input.cap,period=new Date().toISOString().slice(0,7);
+   if(equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
+   const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
+   const proposalDigest=await digest(JSON.stringify(proposal));
+   if(path.endsWith("/setup-status"))return reply(200,await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap}));
+   return reply(503,{error:"setup issuance requires authenticated payer enrollment"});
+  }catch{return reply(409,{error:"payment setup not confirmed"});}
+ }
+ if(r.method==="GET"&&["/enrollment/complete","/enrollment/cancel"].includes(path))return reply(200,{status:path.endsWith("/complete")?"return_received_verify_setup_status":"cancelled",payment_authorized:false});
  if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
   try{
    const input=JSON.parse(await body(r));
