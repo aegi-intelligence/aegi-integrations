@@ -61,8 +61,17 @@ export class AegiLivePilotJournal extends DurableObject{
     const proof=await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap});
     if(!proof.termsAccepted||!proof.paymentMethodAuthorized)return reply(403,{error:"explicit consent required"});
     const proofDigest=await digest(JSON.stringify(["checkout-consent-v1",input.session,proposalDigest,proof.customer,proof.setupIntent,proof.paymentMethod]));
-    await this.ctx.storage.put("checkout-consent:"+subject+":"+period,{...proof,proofDigest,recordedAt:Date.now()});
-    return reply(200,{consent_recorded:true,payment_method_authorized:true,spending_authority_verified:false,execution_authorized:false});
+    const key="checkout-consent:"+subject+":"+period;
+    const existing=await this.ctx.storage.get(key);
+    if(existing&&existing.proofDigest!==proofDigest)return reply(409,{error:"existing consent differs"});
+    const recordedAt=existing?.recordedAt??Date.now();
+    const [year,month]=period.split("-").map(Number);
+    const expiresAt=Math.min(recordedAt+31*86400000,Date.UTC(year,month,1)+7*86400000);
+    // The payer explicitly accepts the displayed bounded mandate in Stripe Checkout.
+    // This is a payer-funded service credential, not proof of corporate identity.
+    this.registry.import({subject,period,customer:proof.customer,termsVersion:publicContract.version,cap,budgetMinor:cap,currency:"usd",expiresAt,contractAccepted:true,spendingAuthority:true,contractProofDigest:proofDigest,mandateProofDigest:proofDigest,setupIntent:proof.setupIntent,paymentMethod:proof.paymentMethod});
+    await this.ctx.storage.put(key,{...proof,proofDigest,recordedAt});
+    return reply(200,{consent_recorded:true,payment_method_authorized:true,spending_authority_verified:true,customer:proof.customer,proposal});
    }catch{return reply(409,{error:"consent not confirmed"});}
   }
   if(path==="/internal/consent/alarm-evidence"){
@@ -200,7 +209,13 @@ export default {async fetch(r,e){
    if(equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
    const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
    const proposalDigest=await digest(JSON.stringify(proposal));
-   if(path.endsWith("/setup-status"))return e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+period).fetch(new Request("https://internal/internal/consent/checkout-complete",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(input)}));
+   if(path.endsWith("/setup-status")){
+    const result=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+subject+":"+period).fetch(new Request("https://internal/internal/consent/checkout-complete",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(input)}));
+    if(!result.ok)return result;
+    const proof=await result.json();
+    if(!proof.spending_authority_verified||!customerId.test(proof.customer??""))return reply(403,{error:"consent unavailable"});
+    return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+proof.customer+":"+period).fetch(new Request("https://internal/internal/enroll-verified",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal:proof.proposal,customer:proof.customer})}));
+   }
    if(e.AEGI_CHECKOUT_TERMS_READY!=="1")return reply(503,{error:"Stripe terms configuration not verified"});
    return reply(200,await acquireSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,subject,proposalDigest,period,cap,successUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/complete",cancelUrl:"https://aegi-stripe-live.malglaivecyril.workers.dev/enrollment/cancel"}));
   }catch{return reply(409,{error:"payment setup not confirmed"});}
