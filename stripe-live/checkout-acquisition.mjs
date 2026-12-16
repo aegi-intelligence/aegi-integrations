@@ -12,3 +12,16 @@ export async function acquireSetup({apiKey,subject,proposalDigest,cap,period,suc
  if(session.livemode!==true||session.customer!==customer.id||session.mode!=="setup"||!/^cs_live_[A-Za-z0-9]+$/.test(session.id??"")||new URL(session.url).origin!=="https://checkout.stripe.com")throw Error("invalid session");
  return {customer:customer.id,session:session.id,url:session.url,payment_authorized:false,spending_authority_verified:false};
 }
+
+export async function readCompletedSetup({apiKey,sessionId,subject,proposalDigest,period,cap,fetcher=(...args)=>fetch(...args)}){
+ if(!/^rk_live_[A-Za-z0-9_]{8,256}$/.test(apiKey??"")||!/^cs_live_[A-Za-z0-9]+$/.test(sessionId??"")||! /^[a-f0-9]{64}$/.test(subject??"")||! /^[a-f0-9]{64}$/.test(proposalDigest??""))throw Error("invalid setup lookup");
+ const get=async path=>{const r=await fetcher("https://api.stripe.com/v1/"+path,{headers:{Authorization:"Bearer "+apiKey},redirect:"error",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("setup lookup failed");return r.json();};
+ const a=await get("account");if(a.id!=="acct_1Ulr2KCedOwulQvi"||a.charges_enabled!==true)throw Error("wrong account");
+ const s=await get("checkout/sessions/"+sessionId);
+ if(s.id!==sessionId||s.livemode!==true||s.mode!=="setup"||s.status!=="complete"||s.metadata?.aegi_subject!==subject||s.metadata?.aegi_proposal!==proposalDigest||s.metadata?.aegi_period!==period||s.metadata?.aegi_cap!==String(cap)||!/^cus_[A-Za-z0-9]+$/.test(s.customer??"")||!/^seti_[A-Za-z0-9]+$/.test(s.setup_intent??""))throw Error("session mismatch");
+ const i=await get("setup_intents/"+s.setup_intent);
+ if(i.id!==s.setup_intent||i.livemode!==true||i.customer!==s.customer||i.status!=="succeeded"||i.usage!=="off_session"||!/^pm_[A-Za-z0-9]+$/.test(i.payment_method??""))throw Error("setup not authorized");
+ const p=await get("payment_methods/"+i.payment_method);
+ if(p.id!==i.payment_method||p.livemode!==true||p.customer!==s.customer)throw Error("payment method mismatch");
+ return {customer:s.customer,setupIntent:i.id,paymentMethod:p.id,subject,proposalDigest,period,cap,paymentMethodAuthorized:true,spendingAuthorityVerified:false};
+}
