@@ -1,3 +1,4 @@
+import {readCompletedSetup} from "./checkout-acquisition.mjs";
 import {collectAuthorizedBatch} from "./automatic-collection.mjs";
 import {LiveConsentRegistry} from "./live-consent-registry.mjs";
 import {verifyEnrollment,liveEvidenceAdapters} from "./enrollment-verifier.mjs";
@@ -147,6 +148,19 @@ export default {async fetch(r,e){
    return e.AEGI_LIVE_JOURNAL.getByName("live-b2b-v1:"+verified.customer+":"+input.proposal.period).fetch(new Request("https://internal/internal/enroll-verified",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({proposal:input.proposal,customer:verified.customer})}));
   }catch{return reply(403,{error:"authorization not verified",payment_authorized:false});}
  }
+ if(r.method==="POST"&&["/v1/enrollment/setup","/v1/enrollment/setup-status"].includes(path)){
+  if(!enabled(e)||!e.AEGI_LIVE_JOURNAL)return reply(503,{error:"enrollment unavailable"});
+  const token=tokenOf(r);if(!token)return reply(401,{error:"not authorized"});
+  try{
+   const subject=await digest(token),input=JSON.parse(await body(r)),cap=input.cap,period=new Date().toISOString().slice(0,7);
+   if(equal(subject,e.AEGI_LIVE_ADMIN_DIGEST)||!Number.isInteger(cap)||cap<100||cap>10000||input.terms_version!==publicContract.version)return reply(400,{error:"invalid proposal"});
+   const proposal={terms_version:publicContract.version,period,cap,currency:"usd",unit_minor:1,maximum_usage_subtotal_minor:cap,taxes_may_apply:true};
+   const proposalDigest=await digest(JSON.stringify(proposal));
+   if(path.endsWith("/setup-status"))return reply(200,await readCompletedSetup({apiKey:e.AEGI_LIVE_STRIPE_KEY,sessionId:input.session,subject,proposalDigest,period,cap}));
+   return reply(503,{error:"setup issuance requires authenticated payer enrollment"});
+  }catch{return reply(409,{error:"payment setup not confirmed"});}
+ }
+ if(r.method==="GET"&&["/enrollment/complete","/enrollment/cancel"].includes(path))return reply(200,{status:path.endsWith("/complete")?"return_received_verify_setup_status":"cancelled",payment_authorized:false});
  if(r.method==="POST"&&path==="/v1/enrollment/prepare"){
   try{
    const input=JSON.parse(await body(r));
