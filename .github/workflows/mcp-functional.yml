@@ -48,7 +48,7 @@ jobs:
           }
           const offerId='aegi-intelligence/stripe-json-b2b';
           const statusUrl='https://aegi-stripe-live.malglaivecyril.workers.dev/health';
-          const checkOffer=o=>{assert.equal(o.id,offerId);assert.equal(o.endpoint,statusUrl);assert.equal(o.endpoint_role,'read_only_status');assert.equal(o.availability,'open_onboarding_request');assert.equal(o.invitation_required,false);assert.equal(o.automatic_registration,false);assert.equal(o.payment_authorized,false);assert.equal(o.price.amount,'0.01');assert.equal(o.execution_authorized,false);assert.equal(o.automatic_collection,false);assert.equal(o.draft_billing_enabled,false);};
+          const checkOffer=o=>{assert.equal(o.id,offerId);assert.equal(o.endpoint,statusUrl);assert.equal(o.endpoint_role,'read_only_status');assert.equal(o.availability,'check_live_status');assert.equal(o.invitation_required,false);assert.equal(o.automatic_registration_supported,true);assert.equal(o.payment_authorized,false);assert.equal(o.price.amount,'0.01');assert.equal(o.execution_authorized,false);assert.equal(o.automatic_collection_supported,true);assert.equal(o.automatic_renewal,false);assert.equal(o.onboarding_steps.status.required_field,'checkout_enabled');assert.equal(o.onboarding_steps.setup.url,statusUrl.replace('/health','/v1/enrollment/setup'));assert.equal(o.onboarding_steps.confirm.url,statusUrl.replace('/health','/v1/enrollment/setup-status'));assert.equal(o.status_authority,'endpoint');};
           const catalog=await (await worker.fetch(new Request('https://example.test/catalog'),{})).json();
           checkOffer(catalog.services.find(s=>s.id===offerId));
           const query=async (q,extra={})=>(await (await worker.fetch(new Request('https://example.test/discover',{method:'POST',body:JSON.stringify({query:q,...extra})}),{})).json()).candidates;
@@ -63,7 +63,7 @@ jobs:
           const api=await (await worker.fetch(new Request('https://example.test/openapi.json'),{})).json();
           checkOffer(api['x-aegi-stripe-b2b']);
           for(const path of ['/.well-known/agent-card.json','/.well-known/agent.json','/llms.txt']){
-            assert.ok((await (await worker.fetch(new Request('https://example.test'+path),{})).text()).includes(statusUrl));
+            const body=await (await worker.fetch(new Request('https://example.test'+path),{})).text();assert.ok(body.includes(statusUrl));assert.ok(body.includes('/v1/contract-terms'));
           }
           console.log('MCP, Stripe B2B discovery and gated MPP discovery checks passed; no payment executed');
           JS
