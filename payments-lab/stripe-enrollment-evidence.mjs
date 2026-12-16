@@ -1,5 +1,5 @@
 // Read-only Stripe evidence adapter; never creates or charges a payment.
-export async function verifyStripeSetup({apiKey,customer,setupIntent,paymentMethod,fetcher=fetch}){
+export async function verifyStripeSetup({apiKey,customer,setupIntent,paymentMethod,fetcher=(...args)=>globalThis.fetch(...args)}){
  if(!/^(rk|sk)_test_[A-Za-z0-9_]+$/.test(apiKey??"")||!/^cus_[A-Za-z0-9]+$/.test(customer??"")||!/^seti_[A-Za-z0-9]+$/.test(setupIntent??"")||!/^pm_[A-Za-z0-9]+$/.test(paymentMethod??""))return false;
  try{
   const get=async path=>{const resource=path.split("/")[0];const started=Date.now();try{const r=await fetcher("https://api.stripe.com/v1/"+path,{headers:{Authorization:"Bearer "+apiKey},redirect:"error",signal:AbortSignal.timeout(8000)});if(!r.ok){console.log(JSON.stringify({event:"stripe_evidence_read_denied",resource:path.split("/")[0],status:r.status}));throw Error("Stripe read failed");}const data=await r.json();console.log(JSON.stringify({event:"stripe_evidence_read_ok",resource,status:r.status,elapsed_ms:Date.now()-started}));return data;}catch(error){console.log(JSON.stringify({event:"stripe_evidence_transport_error",resource,elapsed_ms:Date.now()-started,error_type:["TimeoutError","AbortError","TypeError","SyntaxError","Error"].includes(error?.name)?error.name:"Other"}));throw error;}};
