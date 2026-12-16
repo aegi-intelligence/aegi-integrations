@@ -122,6 +122,22 @@ export default {async fetch(request,env){
  const path=new URL(request.url).pathname;
  const journal=env.AEGI_STRIPE_SANDBOX_JOURNAL;
  const primary=journal.getByName("isolated-stripe-pilot-v1");
+ if(["/sandbox/stripe/consent/import","/sandbox/stripe/consent/revoke"].includes(path)){
+  if(request.method!=="POST")return reply(405,{error:"POST required"});
+  if(env.AEGI_ENABLE_MAINNET_SETTLEMENT!=="0"||env.AEGI_ENABLE_MPP_MAINNET!=="0")return reply(503,{error:"sandbox isolation required"});
+  const auth=request.headers.get("authorization")??"";
+  if(!/^Bearer [A-Za-z0-9_-]{32,256}$/.test(auth)||!hex.test(env.AEGI_CONSENT_ADMIN_DIGEST??"")||equal(env.AEGI_CONSENT_ADMIN_DIGEST,env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST)||!equal(await digest(auth.slice(7)),env.AEGI_CONSENT_ADMIN_DIGEST))return reply(403,{error:"operator authorization required"});
+  if(!env.AEGI_ENROLLMENT_VERIFIER)return reply(503,{error:"financial verifier unavailable"});
+  try{
+   const raw=await request.text();if(raw.length>4096)return reply(400,{error:"invalid request"});
+   const e=JSON.parse(raw);
+   if(e.subject!==env.AEGI_STRIPE_CLIENT_TOKEN_DIGEST||e.period!==new Date().toISOString().slice(0,7))return reply(400,{error:"sandbox subject or period mismatch"});
+   if(path.endsWith("/import")&&(e.customer!==env.AEGI_STRIPE_TEST_CUSTOMER_ID||e.cap!==1000))return reply(400,{error:"sandbox customer or cap mismatch"});
+   const response=await env.AEGI_ENROLLMENT_VERIFIER.fetch("https://internal/"+path.split("/").pop(),{method:"POST",headers:{"Content-Type":"application/json","Authorization":auth},body:raw});
+   console.log(JSON.stringify({event:"stripe_sandbox_consent",operation:path.split("/").pop(),status:response.status}));
+   return response;
+  }catch{return reply(503,{error:"consent forwarding unavailable"});}
+ }
  if(path==="/sandbox/stripe/qualification/webhook")return reply(404,{error:"not found"});
  if(path==="/sandbox/stripe/qualification"){
   if(!qualificationEnabled(env))return reply(503,{error:"qualification disabled"});
