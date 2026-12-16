@@ -37,10 +37,11 @@ jobs:
           assert.equal(terms.unit_minor,1);
           assert.equal(terms.status,'proposal_not_binding');
           assert.equal(terms.payment_authorized,false);
+          assert.deepEqual(terms.payment_prerequisites,{contract_acceptance:'verified',agent_spending_authority:'verified',payment_method_authorization:'verified',budget_limit:'enforced',all_required:true});
           assert.equal(terms.automatic_registration,false);
           const prepare=async cap=>fetch(base+'/v1/enrollment/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({terms_version:terms.version,cap})});
           const prepared=await prepare(100);assert.equal(prepared.status,200);
-          const proposal=await prepared.json();assert.equal(proposal.proposal.maximum_usage_subtotal_minor,100);assert.equal(proposal.customer_created,false);assert.equal(proposal.payment_authorized,false);assert.match(proposal.proposal_digest,/^[a-f0-9]{64}$/);
+          const proposal=await prepared.json();assert.equal(proposal.proposal.maximum_usage_subtotal_minor,100);assert.equal(proposal.customer_created,false);assert.deepEqual(proposal.required_before_payment,terms.payment_prerequisites);assert.equal(proposal.payment_authorized,false);assert.match(proposal.proposal_digest,/^[a-f0-9]{64}$/);
           assert.equal((await prepare(10001)).status,400);
           const health=await (await fetch(base+'/health')).json();
           assert.equal(health.status,'onboarding_pending');
