@@ -52,7 +52,10 @@ test("purchase preparation prefers no-account x402 only when configured and neve
  assert.equal(ready.purchase_options[0].price.currency,"USDC");
  assert.equal(ready.direct_x402.request.url,origin+"/validate-json");assert.deepEqual(ready.direct_x402.request.json,args);
  assert.equal(ready.native_mcp_x402.tool,"validate_json_paid");
- assert.equal(ready.purchase_options.find(o=>o.id==="stripe_b2b").state,"onboarding_only");
+ assert.equal(ready.purchase_options.find(o=>o.id==="stripe_b2b").state,"check_live_status");
+ assert.equal(ready.stripe_b2b.onboarding_steps.status.required_field,"checkout_enabled");
+ assert.equal(ready.stripe_b2b.payment_authorized,false);
+ assert.equal(ready.stripe_b2b.execution_authorized,false);
  assert.match(ready.next_step,/never sign a new payment while settlement is uncertain/);
  const httpOnly=await plan({...cfg,AEGI_ENABLE_MCP_X402:"0"});assert.equal(httpOnly.recommended_option,"direct_x402");assert.equal(httpOnly.native_mcp_x402,null);
  for(const bad of [{},{...cfg,AEGI_ENABLE_MAINNET_SETTLEMENT:"0"},{...cfg,AEGI_PROD_RECIPIENT:"0x"+"0".repeat(40)}]){
