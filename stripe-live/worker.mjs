@@ -31,7 +31,7 @@ export class AegiLivePilotJournal extends DurableObject{
  constructor(ctx,env){super(ctx,env);this.registry=new LiveConsentRegistry(ctx.storage.sql);this.ledger=new PilotLedger(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn));}
  async fetch(r){
   const e=this.env,path=new URL(r.url).pathname,m=path.match(route);
-  if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify"].includes(path)){
+  if(["/internal/consent/import","/internal/consent/revoke","/internal/consent/verify","/internal/consent/collection-evidence"].includes(path)){
    if(r.method!=="POST"||!configured(e))return reply(503,{error:"consent unavailable"});
    try{
     const input=JSON.parse(await body(r)),subject=input.subject,period=input.period??input.proposal?.period;
@@ -45,6 +45,7 @@ export class AegiLivePilotJournal extends DurableObject{
      return evidence?reply(200,{...evidence,customer:record.customer,agreement_digest:record.contractProofDigest}):reply(403,{error:"authorization not verified"});
     }
     const token=tokenOf(r);if(!token||!equal(await digest(token),e.AEGI_LIVE_ADMIN_DIGEST))return reply(403,{error:"administrator required"});
+    if(path.endsWith("/collection-evidence")){const record=this.registry.read(subject,period);return record?reply(200,record):reply(403,{error:"consent unavailable"});}
     if(path.endsWith("/import"))return reply(201,{registered:this.registry.import(input)});
     this.registry.revoke(subject,period);return reply(200,{revoked:true});
    }catch{return reply(409,{error:"consent operation not confirmed"});}
@@ -99,10 +100,18 @@ export class AegiLivePilotJournal extends DurableObject{
     return reply(200,await reconcileInvoiceReadOnly({ledger:this.ledger,call,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID}));
    }
    if(op==="collect"){
-    // Collection is deliberately unavailable until authenticated buyer consent is provisioned.
-    return reply(503,{error:"verified autonomous consent acquisition not yet provisioned"});
+    const v=await e.AEGI_LIVE_JOURNAL.getByName("live-consent:"+c.token_digest+":"+period).fetch(new Request("https://internal/internal/consent/collection-evidence",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({subject:c.token_digest,period})}));
+    if(!v.ok)return reply(403,{error:"verified consent required"});
+    const evidence=await v.json();
+    if(evidence.customer!==customer||evidence.contractProofDigest!==c.agreement_digest||evidence.cap!==c.cap||evidence.expiresAt<=Date.now())return reply(403,{error:"consent mismatch"});
+    if(this.ledger.count()<50)return reply(409,{error:"below minimum invoice"});
+    if(this.ledger.batch?.invoice_id||this.ledger.batch?.item_id)return reply(409,{error:"legacy invoice exists"});
+    await this.ledger.seal();
+    return reply(200,await collectAuthorizedBatch({ledger:this.ledger,evidence,apiKey:e.AEGI_LIVE_STRIPE_KEY,enabled:true}));
    }
    if(op==="draft"){
+    this.ledger.sql.exec("CREATE TABLE IF NOT EXISTS automatic_collection (batch TEXT PRIMARY KEY, started INTEGER NOT NULL, invoice TEXT, item TEXT)");
+    if(this.ledger.sql.exec("SELECT batch FROM automatic_collection LIMIT 1").toArray().length)return reply(409,{error:"automatic collection already initiated"});
     if(e.AEGI_LIVE_DRAFT_ENABLED!=="1")return reply(503,{error:"draft issuance disabled"});
     if(this.ledger.count()<50)return reply(409,{error:"below minimum pilot invoice"});
     const call=stripeClient({key:e.AEGI_LIVE_STRIPE_KEY,expectedAccount:e.AEGI_LIVE_ACCOUNT_ID});
