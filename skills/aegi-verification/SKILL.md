@@ -1,6 +1,6 @@
 ---
 name: aegi-verification
-description: Check JSON required fields and duplicate IDs before executing agent workflows, or verify finalized Optimism USDC transfers. Use AEGI through an authorized x402-capable client.
+description: Check JSON required fields and duplicate IDs before executing agent workflows, or verify finalized Base or Optimism USDC transfers. Use AEGI through an authorized x402-capable client.
 ---
 
 # AEGI verification
@@ -30,7 +30,7 @@ Checks missing, null or blank required top-level fields and duplicate string or 
 
 POST /verify-transfer
 Input: transaction (32-byte transaction hash), recipient (20-byte address), amount (positive USDC atomic units as a string).
-Verifies finalized Optimism mainnet USDC transfers. The payment for the service is on Base, not Optimism.
+Verifies finalized native USDC transfers on Base or Optimism mainnet. For Base pass network `eip155:8453`; omit network or pass `eip155:10` for Optimism. The separate verification fee is always paid on Base.
 
 ## Payment and execution rules
 

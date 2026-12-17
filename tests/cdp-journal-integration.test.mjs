@@ -306,3 +306,37 @@ test("Concurrent different authorizations cannot exceed CDP cap",async()=>{
   assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls WHERE facilitator_provider='cdp'").get().n,1);
  }finally{globalThis.fetch=old;j.db.close();}
 });
+
+test("Base native USDC evidence: canonical finalized receipt, old replay semantics, no chain substitution",async()=>{
+ const j=journal(env),old=globalThis.fetch;let settles=0,verifies=0,phase="ok",rpcReads=0;
+ const tx=hash("5"),blockHash=hash("6"),recipient="0x"+"7".repeat(40);
+ try{
+  globalThis.fetch=async(url,o)=>{
+   const data=JSON.parse(o.body);
+   if(url.includes("api.cdp.coinbase.com")){
+    assert.equal(data.paymentRequirements.network,network);
+    assert.equal(data.paymentRequirements.amount,"10000");
+    if(url.endsWith("/verify")){verifies++;return Response.json({isValid:true});}
+    settles++;return Response.json({success:true,network,transaction:hash("8")});
+   }
+   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   rpcReads++;assert.ok(["https://base-rpc.publicnode.com","https://mainnet.base.org"].includes(url));
+   if(data.method==="eth_chainId")return Response.json({result:phase==="wrong_chain"?"0xa":"0x2105"});
+   if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:phase==="wrong_asset"?"0x0b2c639c533813f4aa9d7837caf62653d097ff85":asset,topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
+   if(data.method==="eth_getBlockByNumber")return Response.json({result:data.params[0]==="finalized"?{number:phase==="unfinalized"?"0x0f":"0x20"}:{hash:phase==="reorg"?hash("f"):blockHash}});
+   throw Error("unexpected RPC");
+  };
+  const make=(nonce="a",evidenceNetwork="eip155:8453",signed=true)=>new Request(origin+"/verify-transfer",{method:"POST",headers:{"Content-Type":"application/json",...(signed?{"PAYMENT-SIGNATURE":Buffer.from(JSON.stringify(proof("/verify-transfer",nonce))).toString("base64")}:{})},body:JSON.stringify({transaction:tx,recipient,amount:"1000000",network:evidenceNetwork})});
+  const first=await verifyTransfer(make(),j.env);assert.equal(first.status,200);const result=await first.json();assert.equal(result.status,"confirmed");assert.equal(result.verified_network,"eip155:8453");
+  const second=await verifyTransfer(make(),j.env);assert.equal(second.status,200);assert.equal((await second.json()).recovered,true);assert.equal(settles,1);
+  const conflict=await verifyTransfer(make("a","eip155:10"),j.env);assert.equal(conflict.status,409);assert.equal(settles,1);assert.equal(verifies,1);
+  const rpcBefore=rpcReads;
+  const unsupported=await verifyTransfer(make("b","eip155:1",false),j.env);assert.equal(unsupported.status,400);assert.equal((await unsupported.json()).input_error,"unsupported_evidence_network");
+  const invalidSigned=await verifyTransfer(make("b","eip155:1"),j.env);assert.equal(invalidSigned.status,400);
+  assert.equal(rpcReads,rpcBefore);assert.equal(verifies,1);
+  for(const [scenario,nonce] of [["unfinalized","b"],["reorg","c"],["wrong_chain","d"]]){
+   phase=scenario;const r=await verifyTransfer(make(nonce),j.env);assert.equal(r.status,503,scenario);assert.equal((await r.json()).settlement_started,false);assert.equal(settles,1);assert.equal(j.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n,1);
+  }
+  phase="wrong_asset";const mismatch=await verifyTransfer(make("e"),j.env);assert.equal(mismatch.status,200);assert.equal((await mismatch.json()).status,"mismatch");assert.equal(settles,2);
+ }finally{globalThis.fetch=old;j.db.close();}
+});

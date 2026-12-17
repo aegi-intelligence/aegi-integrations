@@ -60,3 +60,14 @@ test("registry payment metadata declares only supported inbound Base USDC rails"
   const disabled=await agentCard(new Request(origin+"/.well-known/agent-card.json"),{},legacy).json();assert.equal(disabled.capabilities.extensions,undefined);
  }
 });
+
+test("A2A Base transfer preserves the explicit evidence network and rejects unsupported network",async()=>{
+ const transfer={transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:"1000000",network:"eip155:8453"};
+ const verifyTransfer=async req=>{
+  assert.equal(new URL(req.url).pathname,"/verify-transfer");assert.deepEqual(await req.json(),transfer);
+  const challenge={x402Version:2,resource:{url:origin+"/verify-transfer"},accepts:[payment]};
+  return Response.json(challenge,{status:402,headers:{"PAYMENT-REQUIRED":btoa(JSON.stringify(challenge))}});
+ };
+ const r=await a2a(request({data:{operation:"verify-transfer",input:transfer}}),env,{verifyTransfer,validateJson});assert.equal(r.status,402);
+ const invalid=await a2a(request({data:{operation:"verify-transfer",input:{...transfer,network:"eip155:1"}}}),env,deps);assert.ok((await invalid.json()).error);
+});

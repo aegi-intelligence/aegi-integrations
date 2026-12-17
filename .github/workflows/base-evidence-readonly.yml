@@ -1,0 +1,47 @@
+name: Base evidence sample read-only qualification
+on:
+  pull_request:
+    paths:
+      - x402-worker.mjs
+      - .github/workflows/base-evidence-readonly.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Confirm advertised public sample against native USDC, finalized canonical block, and exact recipient/amount
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {pathToFileURL} from 'node:url';
+          const origin=pathToFileURL(process.cwd()+'/');
+          const source=(await readFile(new URL('x402-worker.mjs',origin),'utf8'))
+            .replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {}')
+            .replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL('guards/hosted-guard.mjs',origin).href))
+            .replace('"./payments-lab/cdp-journal-adapter.mjs"',JSON.stringify(new URL('payments-lab/cdp-journal-adapter.mjs',origin).href))
+            +'\nexport {verdict as qualificationVerdict};';
+          const {transferVerification,qualificationVerdict}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+          const e=transferVerification.input_example;
+          assert.equal(e.network,'eip155:8453');
+          const nativeFetch=globalThis.fetch;
+          globalThis.fetch=async (url,options)=>{
+            assert.ok(['https://base-rpc.publicnode.com','https://mainnet.base.org'].includes(url),'only pinned public Base RPCs');
+            const body=JSON.parse(options.body);
+            assert.ok(['eth_chainId','eth_getTransactionReceipt','eth_getBlockByNumber'].includes(body.method),'read-only methods only');
+            return nativeFetch(url,options);
+          };
+          const result=await qualificationVerdict([e.transaction.toLowerCase(),e.recipient.toLowerCase(),e.amount,e.network]);
+          assert.equal(result?.status,'confirmed');
+          assert.equal(result.verified_network,e.network);
+          assert.equal(result.transaction,e.transaction.toLowerCase());
+          assert.ok(result.finalized_height>=result.block);
+          console.log(JSON.stringify({qualification:'passed',transaction:result.transaction,verified_network:result.verified_network,block:result.block,finalized_height:result.finalized_height,matching_event:result.matching_event,payment_executed:false}));
+          JS

@@ -12,7 +12,7 @@ const jsonOutput={type:"object",required:["status","validator","records_checked"
  issues:{type:"array",items:{type:"object",properties:{code:{type:"string",enum:["required_field_empty","duplicate_id"]},record_index:{type:"integer"},field_index:{type:"integer"},first_record_index:{type:"integer"}},required:["code","record_index"]}},
  verification_id:verificationId,recovered:{type:"boolean"}}};
 const transferOutput={type:"object",required:["status","transaction","block","finalized_height","verification_id"],properties:{
- status:{type:"string",enum:["confirmed","mismatch"]},transaction:hash,block:{type:"integer"},finalized_height:{type:"integer"},matching_event:{type:"string"},matching_events:{type:"integer"},reason:{type:"string"},verification_id:verificationId,recovered:{type:"boolean"}}};
+ status:{type:"string",enum:["confirmed","mismatch"]},transaction:hash,block:{type:"integer"},finalized_height:{type:"integer"},matching_event:{type:"string"},matching_events:{type:"integer"},reason:{type:"string"},verified_network:{type:"string",enum:["eip155:8453","eip155:10"]},verification_id:verificationId,recovered:{type:"boolean"}}};
 export function merchantOpenApi(base,env){
  const doc=structuredClone(base);
  doc["x-aegi-stripe-b2b"]=stripeOffer;
@@ -24,9 +24,9 @@ doc.info.contact = {
 }; for(const path of ["/health","/catalog","/discover","/match"]){for(const verb of ["get","post"]){const op=doc.paths[path]?.[verb];if(op)op.security=[];}}
  doc.info.title="AEGI Intelligence — Data and Transfer Verification";
  doc.info.description="Deterministic pre-execution verification tools for AI agents, automation and reconciliation. Free discovery; paid validation via x402 when enabled.";
- doc.info["x-guidance"]=merchantEnabled(env)?"Before executing an order, invoice or agent workflow, use POST /validate-json to check required fields and duplicate IDs for up to 10 records (4096 bytes). For a finalized Optimism USDC transfer use POST /verify-transfer with transaction hash, recipient and amount in atomic units. Each check costs 0.01 USDC on Base via x402 V2. Obtain payment authorization; reuse the same request and signed authorization or private random idempotency key on retry. Do not retry with a new payment while settlement is uncertain. PASS is limited to the documented checks and is not a guarantee of data truth.": "Mainnet payment discovery is unavailable in this environment.";
+ doc.info["x-guidance"]=merchantEnabled(env)?"Before executing an order, invoice or agent workflow, use POST /validate-json to check required fields and duplicate IDs for up to 10 records (4096 bytes). For a finalized Base or Optimism USDC transfer use POST /verify-transfer with transaction hash, recipient and amount in atomic units; specify network eip155:8453 for Base (omission defaults to Optimism). Each check costs 0.01 USDC on Base via x402 V2. Obtain payment authorization; reuse the same request and signed authorization or private random idempotency key on retry. Do not retry with a new payment while settlement is uncertain. PASS is limited to the documented checks and is not a guarantee of data truth.": "Mainnet payment discovery is unavailable in this environment.";
  const definitions=[["/validate-json","Check required JSON fields and duplicate IDs",["Validation","JSON","Agent workflows"],jsonOutput,{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}],
- ["/verify-transfer","Verify a finalized Optimism USDC transfer",["Verification","USDC","Reconciliation"],transferOutput,{status:"confirmed",matching_event:"0x0",transaction:"0x"+"1".repeat(64),block:123456789,finalized_height:123456999,verification_id:"a".repeat(64)}]];
+ ["/verify-transfer","Verify a finalized USDC transfer on Base or Optimism",["Verification","USDC","Reconciliation"],transferOutput,{status:"confirmed",matching_event:"0x0",transaction:"0x"+"1".repeat(64),block:123456789,finalized_height:123456999,verification_id:"a".repeat(64)}]];
  for(const [path,summary,tags,schema,example] of definitions){
   if(!merchantEnabled(env)){delete doc.paths[path];continue;}
   const op=doc.paths[path].post;
@@ -64,7 +64,7 @@ export function merchantGuide(env){
  "## Paid API (x402 V2, Base USDC, 0.01 USDC per check)",
  "- [OpenAPI]("+origin+"/openapi.json): machine-readable schemas and prices.",
  "- [JSON integrity]("+origin+"/validate-json): POST records and requiredFields; max 10 records and 4096 bytes. Checks missing/null/blank fields and duplicate IDs.",
- "- [Optimism USDC verification]("+origin+"/verify-transfer): POST transaction, recipient and amount (USDC atomic units).",
+ "- [Base or Optimism USDC verification]("+origin+"/verify-transfer): POST transaction, recipient and amount (USDC atomic units); network eip155:8453 for Base, omit for Optimism.",
  "- [A2A Agent Card]("+origin+"/.well-known/agent-card.json): synchronous agent-to-agent discovery and verification.",
  "- [Agent skill](https://github.com/aegi-intelligence/aegi-integrations/blob/main/skills/aegi-verification/SKILL.md): installable workflow guidance.",
  "## AgentCash client","Discover without spending: npx -y @agentcash/discovery@latest discover "+origin,
