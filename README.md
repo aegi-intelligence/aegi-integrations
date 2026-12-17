@@ -17,7 +17,7 @@ Two live deterministic verification APIs, each priced at **0.01 USDC per call**.
 | Service | When to use |
 | --- | --- |
 | [JSON integrity gate](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) — POST /validate-json | Before a CRM, order, invoice or agent workflow: detect missing/null/blank required fields and duplicate IDs within 1–10 JSON objects. |
-| [Finalized Optimism USDC transfer verification](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) — POST /verify-transfer | Check a transaction hash, recipient and exact amount in USDC base units. The verification fee is paid on Base. |
+| [Finalized Base or Optimism USDC transfer verification](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) — POST /verify-transfer | Check a transaction hash, recipient and exact amount in USDC base units. The verification fee is paid on Base. |
 
 **Connect your agent:** [A2A 1.0 Agent Card](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent-card.json) · [A2A 0.3 card](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/agent.json) · [MCP](https://aegi-integrations.malglaivecyril.workers.dev/mcp) · [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json) · [Agent skill](./skills/aegi-verification/SKILL.md) · [Agent guide](https://aegi-integrations.malglaivecyril.workers.dev/llms.txt).
 
@@ -233,7 +233,7 @@ Clients may connect using Streamable HTTP, list the tools and call `discover_ser
 
 Use the MCP tool `get_transfer_verification`, or search `POST /discover` for “verify an Optimism USDC refund by transaction hash, recipient and amount”. The discovery tool returns instructions and does not authorize payment.
 
-The check compares a finalized native USDC transfer on Optimism Mainnet with the expected hash, recipient and amount. The x402 service fee is 0.01 USDC on Base Mainnet. Use the live `PAYMENT-REQUIRED` header for payment terms.
+The check compares a finalized native USDC transfer on Optimism or Base Mainnet with the expected hash, recipient and amount. Omit `network` for Optimism (legacy behavior), or specify `network: "eip155:8453"` for Base. The chain being checked is independent of the payment chain. The Base request example uses the public vet402 test-buy transaction; the response example is illustrative, not a result of a live paid test. The x402 service fee is 0.01 USDC on Base Mainnet. Use the live `PAYMENT-REQUIRED` header for payment terms.
 
 - [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json)
 - [Machine-readable x402 manifest](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json)
