@@ -116,3 +116,13 @@ test("MCP logs and internal HTTP journal share an attempt ID; only control marke
  assert.ok(logs.every(x=>x.attempt_id===internalId&&x.source==="self_declared_control"));
  assert.ok(!JSON.stringify(logs).includes("synthetic-never-forward"));
 });
+
+test("Base transfer network is forwarded to the existing journal; unsupported network rejected before payment",async()=>{
+ const transfer={transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:"1000000",network:"eip155:8453"};
+ const r=await call({name:"verify_usdc_transfer_paid",args:transfer,verifyTransfer:async req=>{
+  assert.equal(new URL(req.url).pathname,"/verify-transfer");assert.deepEqual(await req.json(),transfer);return Response.json(terms,{status:402});
+ }});
+ assert.equal(r.structuredContent.resource.url,"mcp://tool/verify_usdc_transfer_paid");
+ const invalid=await call({name:"verify_usdc_transfer_paid",args:{...transfer,network:"eip155:1"},verifyTransfer:()=>assert.fail("must not execute")});
+ assert.equal(invalid.structuredContent.error,"invalid_tool_arguments");
+});
