@@ -174,16 +174,17 @@ function paymentRequirements({ network, asset, amount, payTo, tokenName }) {
 const transferInputSchema = {type:"object",properties:{
   transaction:{type:"string",pattern:"^0x[0-9a-fA-F]{64}$"},
   recipient:{type:"string",pattern:"^0x[0-9a-fA-F]{40}$"},
-  amount:{type:"string",pattern:"^[1-9][0-9]{0,77}$",description:"Expected USDC amount in base units. 1000000 equals 1 USDC."}
+  amount:{type:"string",pattern:"^[1-9][0-9]{0,77}$",description:"Expected USDC amount in base units. 1000000 equals 1 USDC."},
+  network:{type:"string",enum:["eip155:10","eip155:8453"],default:"eip155:10",description:"Evidence chain, not payment chain; omit for backward-compatible Optimism."}
 },required:["transaction","recipient","amount"]};
 export const transferVerification = {
   url:"https://aegi-integrations.malglaivecyril.workers.dev/verify-transfer",
   method:"POST",protocol:"x402",x402Version:2,
-  description:"Verify a finalized native USDC transfer on Optimism Mainnet against its transaction hash, recipient and amount. Useful for payment and refund reconciliation. Payment for the check is separate, in Base Mainnet USDC.",
-  verified_network:"eip155:10",payment_network:livePayment.network,price_usdc:"0.01",
-  tags:["USDC","Optimism","verification","data-integrity","transfer","refund","reconciliation"],
+  description:"Verify a finalized native USDC transfer on Optimism or Base Mainnet against its transaction hash, recipient and amount. Specify network eip155:8453 for Base; omitted network means Optimism. Useful for payment and refund reconciliation. The separate verification fee is paid in Base Mainnet USDC.",
+  verified_network:"eip155:10",verified_networks:["eip155:10","eip155:8453"],payment_network:livePayment.network,price_usdc:"0.01",
+  tags:["USDC","Optimism","Base","verification","data-integrity","transfer","refund","reconciliation"],
   input_schema:transferInputSchema,
-  input_example:{transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:"1000000"},
+  input_example:{transaction:"0x7087d225870ba90b13b2bf757114986ca10a6a6858328b528208905076e3559d",recipient:"0x79484317f84e0cfe4fa1ae403078459c38a82a8b",amount:"10000",network:"eip155:8453"},
   execution_authorized:false,
   next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
 };
@@ -220,6 +221,7 @@ function transferInputError(body) {
   if (typeof body.transaction!=="string"||!hash.test(body.transaction)) return "transaction_hash_required";
   if (typeof body.recipient!=="string"||!address.test(body.recipient)) return "recipient_address_required";
   if (typeof body.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(body.amount)) return "amount_base_units_required";
+  if (Object.hasOwn(body,"network")&&!["eip155:10","eip155:8453"].includes(body.network)) return "unsupported_evidence_network";
   return null;
 }
 function transferInputRejected(request,code,status=400) {
@@ -256,16 +258,20 @@ async function rpc(method, params, url = "https://mainnet.optimism.io") {
 // Read-only evidence RPC: bounded failover by complete snapshot, never by
 // combining receipts/finality from different providers. No payment retry.
 const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com","https://optimism.drpc.org/"];
-async function optimismRead(url,method,params,signal){
+const evidenceNetworks={
+  "eip155:10":{chain:"0xa",asset:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",sources:optimismSources,prefix:"optimism"},
+  "eip155:8453":{chain:"0x2105",asset:livePayment.asset,sources:[livePayment.rpc,"https://mainnet.base.org"],prefix:"base"}
+};
+async function optimismRead(url,method,params,signal,prefix="optimism"){
   let r;
   try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"manual",signal}); }
-  catch (e) { const failure=new Error("optimism_rpc_transport"); failure.transport_detail=signal.aborted||["TimeoutError","AbortError"].includes(e?.name)?"timeout_or_abort":/redirect/i.test(e?.message??"")?"redirect":/subrequest|limit/i.test(e?.message??"")?"runtime_limit":/illegal invocation/i.test(e?.message??"")?"runtime_binding":"network_or_runtime"; throw failure; }
+  catch (e) { const failure=new Error(prefix+"_rpc_transport"); failure.transport_detail=signal.aborted||["TimeoutError","AbortError"].includes(e?.name)?"timeout_or_abort":/redirect/i.test(e?.message??"")?"redirect":/subrequest|limit/i.test(e?.message??"")?"runtime_limit":/illegal invocation/i.test(e?.message??"")?"runtime_binding":"network_or_runtime"; throw failure; }
   // Workers compatibility date predates fetch_redirect_error. Manual mode
   // plus explicit rejection prevents following any redirect on every runtime.
-  if(r.status>=300&&r.status<400){const failure=new Error("optimism_rpc_transport");failure.transport_detail="redirect";throw failure;}
-  if(!r.ok)throw new Error(r.status===429?"optimism_rpc_rate_limited":"optimism_rpc_http");
-  let d;try{d=await r.json()}catch{throw new Error("optimism_rpc_invalid_response")}
-  if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error("optimism_rpc_invalid_response");
+  if(r.status>=300&&r.status<400){const failure=new Error(prefix+"_rpc_transport");failure.transport_detail="redirect";throw failure;}
+  if(!r.ok)throw new Error(r.status===429?prefix+"_rpc_rate_limited":prefix+"_rpc_http");
+  let d;try{d=await r.json()}catch{throw new Error(prefix+"_rpc_invalid_response")}
+  if(!d||d.error||!Object.hasOwn(d,"result"))throw new Error(prefix+"_rpc_invalid_response");
   return d.result;
 }
 // Qualification only. Fixed read-only RPC methods, no payment or stored data.
@@ -289,26 +295,29 @@ export async function optimismDiagnostic(transaction){
   return {checks,payment_executed:false};
 }
 const optimismReasons=new Set(["optimism_rpc_transport","optimism_rpc_rate_limited","optimism_rpc_http","optimism_rpc_invalid_response","optimism_rpc_invalid_evidence","optimism_chain_mismatch"]);
-function evidenceReason(error){return optimismReasons.has(error?.message)?error.message:"optimism_rpc_invalid_evidence";}
-async function verdictAt([transaction, recipient, amount], url, signal) {
+const evidenceReasons=new Set([...optimismReasons,...[...optimismReasons].map(reason=>reason.replace(/^optimism/,"base"))]);
+function evidenceReason(error,prefix="optimism"){return evidenceReasons.has(error?.message)?error.message:prefix+"_rpc_invalid_evidence";}
+async function verdictAt([transaction, recipient, amount, evidenceNetwork="eip155:10"], url, signal) {
+  const config=evidenceNetworks[evidenceNetwork];
+  const read=(method,params)=>optimismRead(url,method,params,signal,config.prefix);
   const [chain, receipt, finalized] = await Promise.all([
-    optimismRead(url, "eth_chainId", [], signal),
-    optimismRead(url, "eth_getTransactionReceipt", [transaction], signal),
-    optimismRead(url, "eth_getBlockByNumber", ["finalized", false], signal),
+    read("eth_chainId", []),
+    read("eth_getTransactionReceipt", [transaction]),
+    read("eth_getBlockByNumber", ["finalized", false]),
   ]);
-  if (chain !== "0xa") throw new Error("optimism_chain_mismatch");
+  if (chain !== config.chain) throw new Error(config.prefix+"_chain_mismatch");
   if (!receipt || !finalized) return null;
   if (typeof receipt.transactionHash!=="string"||!hash.test(receipt.transactionHash)||
       !/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")||!/^0x[0-9a-f]+$/i.test(finalized.number??"")||
       !hash.test(receipt.blockHash??"")||!["0x0","0x1"].includes(receipt.status)||
-      !Array.isArray(receipt.logs)) throw new Error("optimism_rpc_invalid_evidence");
+      !Array.isArray(receipt.logs)) throw new Error(config.prefix+"_rpc_invalid_evidence");
   if (receipt.transactionHash.toLowerCase() !== transaction || BigInt(receipt.blockNumber)>BigInt(finalized.number)) return null;
-  const block = await optimismRead(url, "eth_getBlockByNumber", [receipt.blockNumber, false], signal);
+  const block = await read("eth_getBlockByNumber", [receipt.blockNumber, false]);
   if (typeof block?.hash!=="string" || block.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return null;
-  const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
+  const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number), ...(evidenceNetwork==="eip155:8453"?{verified_network:evidenceNetwork}:{}) };
   if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
   const matches = receipt.logs.filter((log) => !log.removed
-    && log.address.toLowerCase() === "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+    && log.address.toLowerCase() === config.asset
     && log.topics.length === 3 && log.topics[0] === transferTopic
     && log.topics[2].toLowerCase() === topic(recipient) && BigInt(log.data) === BigInt(amount));
   if (matches.length > 1) return null;
@@ -318,14 +327,15 @@ async function verdictAt([transaction, recipient, amount], url, signal) {
 }
 
 async function verdict(input){
+  const config=evidenceNetworks[input[3]??"eip155:10"];
   let last;
-  for(const url of optimismSources){
+  for(const url of config.sources){
     try{
       // One shared deadline per provider, including the canonical block lookup.
       return await verdictAt(input,url,AbortSignal.timeout(6000));
-    }catch(error){last=evidenceReason(error);}
+    }catch(error){last=evidenceReason(error,config.prefix);}
   }
-  throw new Error(last??"optimism_rpc_transport");
+  throw new Error(last??config.prefix+"_rpc_transport");
 }
 
 // Qualification is evidence-based and per request, not a persistent agent identity.
@@ -573,15 +583,13 @@ export class AegiPaymentJournal extends DurableObject {
     const directResult=direct?validateJson(body):null;
     if(guard&&!guardInput(body)){audit(request,"payment_input_rejected",{reason:"invalid_guard_input"});return !signature?challenge():reply(400,{error:"Invalid authenticated guard input"});}
     const { transaction, recipient, amount } = body ?? {};
-    if (!direct && !guard && (typeof transaction !== "string" || !hash.test(transaction)
-      || typeof recipient !== "string" || !address.test(recipient)
-      || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount))) {
+    if (!direct && !guard && transferInputError(body)) {
       audit(request, "payment_input_rejected", { reason: "invalid_transfer_input" });
       return !signature ? challenge() : reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
     }
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
       (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const input = direct || guard ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
+    const input = direct || guard ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount, ...(body.network==="eip155:8453"?[body.network]:[])];
     // Preserve legacy rows and shared authorization uniqueness. Never persist raw JSON records.
     const serialized = direct || guard ? JSON.stringify([guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
