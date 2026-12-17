@@ -11,7 +11,7 @@ export function paidToolDefinitions(direct,transfer,mainnet=false,guardPilot=fal
  const price=mainnet?"0.01 USDC on Base Mainnet":"0.001 test USDC on Base Sepolia";
  return [
  {name:paidToolNames[0],description:"Execute deterministic JSON validation and return PASS or FAIL. Requires authorized native x402 payment of "+price+" per batch (1–10 records, up to 4096 bytes). No external HTTP call or Apify account required. Arguments: {\"records\":[{\"id\":\"example\"}],\"requiredFields\":[\"id\"]}.",inputSchema:direct.input_schema,annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}},
- {name:paidToolNames[1],description:"Verify a finalized native USDC transfer on Optimism. Requires authorized native x402 payment of "+price+" per verification; returns a verdict, not a transfer.",inputSchema:{...transfer.input_schema,additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}
+ {name:paidToolNames[1],description:"Verify a finalized native USDC transfer on Base or Optimism. Specify network eip155:8453 for Base; omit for Optimism. Requires authorized native x402 payment of "+price+" per verification; returns a verdict, not a transfer.",inputSchema:{...transfer.input_schema,additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}
  ,...(guardPilot?[{name:GUARD_TOOL,description:"Pilot: advisory signed-input payment, execution or proof check. Requires authorized native x402 payment of "+price+". Never reserves budget or authorizes execution. Signed input keys must be onboarded by the operator.",inputSchema:{type:"object",required:["guard"],properties:{guard:{type:"string",enum:["payment","execution","proof"]},intent:{type:"object"},policy:{type:"object"},state:{type:"object"},expected:{type:"object"},evidence:{type:"object"}},additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true}}]:[])
  ];
 }
@@ -51,7 +51,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
    if(normalized){args={records,requiredFields};log("arguments_normalized");}
    if(!validateJson(args))return reject("validation_schema_invalid");
  }else if(guard){if(!guardInput(args))return reject("guard_arguments_invalid");}
- else if(Object.keys(args).length!==3||
+ else if(Object.keys(args).some(k=>!["transaction","recipient","amount","network"].includes(k))||
+   (Object.hasOwn(args,"network")&&!["eip155:10","eip155:8453"].includes(args.network))||
    typeof args.transaction!=="string"||!hash.test(args.transaction)||
    typeof args.recipient!=="string"||!/^0x[0-9a-f]{40}$/i.test(args.recipient)||
    typeof args.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(args.amount))
