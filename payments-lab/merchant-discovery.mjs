@@ -1,5 +1,6 @@
 import { workflowOffer, workflowGuide } from "./workflow-commercial-discovery.mjs";
 import { stripeOffer } from "./stripe-b2b-discovery.mjs";
+import { pilotEnabled,pilotOffers } from "../guards/experimental/public-pilot.mjs";
 // Merchant discovery only. No signing, payment execution or new payment requirements.
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 export function merchantEnabled(env={}){
@@ -36,6 +37,17 @@ doc.info.contact = {
   op.responses["402"].headers={"PAYMENT-REQUIRED":{description:"Base64 encoded x402 V2 payment requirements",schema:{type:"string"}}};
   op.responses["200"].headers={"PAYMENT-RESPONSE":{description:"Base64 encoded settlement receipt",schema:{type:"string"}}};
  }
+ for(const o of pilotOffers.filter(o=>pilotEnabled(env,o.path))){
+  doc.paths[o.path]={post:{operationId:o.path==="/transport-guard"?"transportGuard":"settlementEvidence",
+   summary:o.title,description:o.description,tags:["Experimental","Verification"],security:[],
+   "x-payment-info":{protocols:[{x402:{}}],price:{mode:"fixed",currency:"USD",amount:"0.01"}},
+   requestBody:{required:true,content:{"application/json":{schema:o.input_schema,example:o.input_example}}},
+   responses:{"200":{description:"Conclusive advisory check; separate payment receipt in PAYMENT-RESPONSE",
+     headers:{"PAYMENT-RESPONSE":{schema:{type:"string"}}},content:{"application/json":{schema:{type:"object"},example:o.output_example}}},
+     "400":{description:"Invalid input, not charged"},"402":{description:"Explicit x402 authorization required",headers:{"PAYMENT-REQUIRED":{schema:{type:"string"}}}},
+     "409":{description:"Conflict or pending settlement; recover original request, do not pay again"},
+     "503":{description:"Indeterminate or unavailable; reconcile existing payment if any"}}}};
+ }
  // Advertise MPP only when the existing live route is configured; never expose secrets.
  if(merchantEnabled(env)&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&
     typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&doc.paths["/validate-json"]?.post){
@@ -56,7 +68,7 @@ doc.info.contact = {
 export function merchantManifest(req,env){
  if(req.method!=="GET")return Response.json({error:"GET required"},{status:405,headers:{Allow:"GET","Cache-Control":"no-store"}});
  if(!merchantEnabled(env))return Response.json({error:"Mainnet payment discovery unavailable"},{status:503,headers:{"Cache-Control":"no-store"}});
- return Response.json({version:1,resources:[origin+"/validate-json",origin+"/verify-transfer"]},{headers:{"Cache-Control":"no-store"}});
+ return Response.json({version:1,resources:[origin+"/validate-json",origin+"/verify-transfer",...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>o.url)]},{headers:{"Cache-Control":"no-store"}});
 }
 export function merchantGuide(env){
  const guide=(merchantEnabled(env)?[
@@ -72,5 +84,7 @@ export function merchantGuide(env){
  "Use the official x402 payment client, read the settlement receipt, and stop on ambiguous settlement instead of signing a second payment.",
  "A PASS verdict is not a guarantee of factual accuracy, regulatory compliance, or full business validity."
  ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.")+"\n\n## Stripe B2B — USD billing, no crypto wallet\n"+stripeOffer.description+"\nStatus: "+stripeOffer.endpoint+"\nTerms: "+stripeOffer.onboarding_steps.terms.url+"\nIf checkout_enabled is true, POST to "+stripeOffer.onboarding_steps.prepare.url+", then "+stripeOffer.onboarding_steps.setup.url+". Complete the returned Stripe Checkout URL and POST the session to "+stripeOffer.onboarding_steps.confirm.url+" with the same private caller token.\nSupport: "+stripeOffer.onboarding+"\nPrice: USD 0.01 per completed validation; applicable taxes may apply. Discovery is free and does not authorize payment.\n";
- return new Response(guide+workflowGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ const pilots=pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>"\n- "+o.title+": "+o.url+" — "+o.description).join("");
+ return new Response(guide+(pilots?"\n\n## Experimental paid checks"+pilots:"")+workflowGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
+

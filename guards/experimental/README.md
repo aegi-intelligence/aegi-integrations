@@ -1,8 +1,9 @@
 # AEGI Transport Guard + Settlement Evidence
 
-Status: experimental, local only. Neither module is imported into the Worker,
-hosted Guards, payment journal, catalogue, MCP server or deployed routes.
-No installs, RPC calls, signatures, payments or production changes are required.
+Status: experimental. The stricter local engines remain non-executing; the
+public pilot adapter offers a deliberately narrower scope through the shared
+x402 payment journal, conditional on independent operator flags. No new wallet,
+automatic payment, refund or execution authority is added.
 
 Run on Node 22+:
 
@@ -67,6 +68,34 @@ refund authorization.
 4. Benchmark CPU and end-to-end cost/latency (including chain finality).
 5. Evidence of independent pilot demand; separate review before any commercial
    listing, route change, release or production deployment.
+
+## Public purchase pilot (narrow scope)
+
+The public offers deliberately use narrower comparators than the full experimental
+engines above. POST /transport-guard compares **caller supplied** full-snapshot
+versions and digests, including conditional revision. It never authenticates the
+source, reads or locks a CRM, or performs an atomic write. POST /settlement-evidence
+reads Base Mainnet native USDC receipts from fixed RPC providers. It proves an exact
+observed adjacent AuthorizationUsed/Transfer event pair in a canonical finalized
+receipt, not independently authenticated request linkage, delivery or refund.
+The existing Optimism verification and hosted three Guards are unchanged.
+
+0.01 USDC on Base per conclusive verdict; missing/unfinalized RPC evidence does not
+start fee settlement. Explicit x402 payment authorization and original-request
+recovery are required. Separate enable flags permit stopping new purchases without
+blocking delivery of previously journaled results.
+
+Qualification commands:
+
+```sh
+node --test guards/experimental/guards.test.mjs guards/experimental/public-pilot.test.mjs
+node guards/experimental/historical-receipts.mjs
+node guards/experimental/qualify-public-release.mjs
+```
+
+The historical vectors are third-party controlled test transactions, not sales of
+AEGI. The historical check reads RPC and never pays. The production smoke option
+`--live` performs unsigned discovery and validates the 402 terms, never pays.
 
 References consulted 2026-12-18:
 - https://github.com/x402-foundation/x402/issues/4731 (developer discussion)

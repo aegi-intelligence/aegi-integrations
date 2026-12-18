@@ -5,7 +5,7 @@ import {generateKeyPairSync,verify} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {journalProvider,canonicalCdpResource,createCdpJournalTransport} from "../payments-lab/cdp-journal-adapter.mjs";
 const original=await readFile(new URL("../x402-worker.mjs",import.meta.url),"utf8");
-const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}').replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL("../guards/hosted-guard.mjs",import.meta.url).href)).replace('"./payments-lab/cdp-journal-adapter.mjs"',JSON.stringify(new URL("../payments-lab/cdp-journal-adapter.mjs",import.meta.url).href));
+const source=original.replace('import { DurableObject } from "cloudflare:workers";','class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}').replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL("../guards/hosted-guard.mjs",import.meta.url).href)).replace('"./payments-lab/cdp-journal-adapter.mjs"',JSON.stringify(new URL("../payments-lab/cdp-journal-adapter.mjs",import.meta.url).href)).replace('"./guards/experimental/public-pilot.mjs"',JSON.stringify(new URL("../guards/experimental/public-pilot.mjs",import.meta.url).href));
 const {AegiPaymentJournal,verifyTransfer}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const {privateKey,publicKey}=generateKeyPairSync("ed25519");
 const jwk=privateKey.export({format:"jwk"});
