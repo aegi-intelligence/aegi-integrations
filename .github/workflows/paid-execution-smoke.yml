@@ -29,7 +29,12 @@ jobs:
                   result=call("/mcp",{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_paid_execution","arguments":{}}})
                   assert json.loads(result["result"]["content"][0]["text"])["url"]==info["url"]
                   match=call("/discover",{"query":"JSON validation"})
-                  assert match["candidates"][0]["paid_execution"]["url"]==info["url"]
+                  assert match["candidates"][0]["id"]=="aegi-intelligence/direct-json-integrity"
+                  alternative=next(c for c in match["candidates"] if c["id"]=="aegi-intelligence/aegi-data-integrity-checker")
+                  assert alternative["paid_execution"]["url"]==info["url"]
+                  mcp_only=call("/discover",{"query":"JSON validation","protocols":["mcp"]})
+                  assert mcp_only["candidates"][0]["id"]=="aegi-intelligence/aegi-data-integrity-checker"
+                  assert mcp_only["candidates"][0]["paid_execution"]["url"]==info["url"]
                   print("Commercial handoff validated; no billable execution requested.")
                   break
               except Exception:
