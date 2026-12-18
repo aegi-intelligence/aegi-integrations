@@ -25,6 +25,8 @@ async function probe(){
   const docResponse=await call("/openapi.json");assert.equal(docResponse.status,200);
   const doc=await docResponse.json();
   for(const old of ["/validate-json","/verify-transfer"])assert.ok(doc.paths[old],old);
+  const operationIds=Object.values(doc.paths).flatMap(methods=>Object.values(methods).map(op=>op.operationId).filter(Boolean));
+  assert.equal(new Set(operationIds).size,operationIds.length,"unique OpenAPI operation IDs");
   const manifest=await (await call("/.well-known/x402.json")).json();
   const catalog=await (await call("/catalog")).json();
   const legacy=await (await call("/.well-known/x402")).json();
@@ -40,6 +42,8 @@ async function probe(){
     assert.ok(legacy.resources.includes(o.url));assert.ok(guide.includes(o.url));
     assert.ok(catalog.services.some(r=>r.endpoint===o.url));
     if(o.path===IBAN_PATH){
+      assert.equal(doc.paths[o.path].post.operationId,"validateIbanIntegrity");
+      for(const status of ["413","415","422"])assert.ok(doc.paths[o.path].post.responses[status]);
       const ibanDiscovery=await call("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream"},
          body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"get_iban_integrity_offer",arguments:{}}})});
       const data=(await ibanDiscovery.json()).result.structuredContent;
