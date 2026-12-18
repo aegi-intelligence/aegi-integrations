@@ -22,6 +22,26 @@ jobs:
           node --experimental-loader /tmp/aegi-loader.mjs --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           import worker from './worker.mjs';
+          // MCP origin handling: no secrets, real Worker dispatch, no payment.
+          const trustedOrigin='https://market.example';
+          const mcpenv={AEGI_MCP_ALLOWED_ORIGINS:trustedOrigin+',*,https://invalid.example/path'};
+          const corsreq=(method,origin,extra={})=>new Request('https://example.test/mcp',{method,headers:{...(origin===undefined?{}:{Origin:origin}),...extra},...(method==='POST'?{body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})}:{})});
+          const preflight=await worker.fetch(corsreq('OPTIONS',trustedOrigin,{'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type,mcp-protocol-version,mcp-method'}),mcpenv);
+          assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),trustedOrigin);assert.equal(preflight.headers.get('access-control-allow-credentials'),null);assert.match(preflight.headers.get('vary'),/Origin/);
+          const corspost=await worker.fetch(corsreq('POST',trustedOrigin),mcpenv);
+          assert.equal(corspost.status,200);assert.equal(corspost.headers.get('access-control-allow-origin'),trustedOrigin);assert.ok((await corspost.json()).result.tools);
+          for(const origin of ['https://untrusted.example','null','https://market.example.evil.example','https://invalid.example','https://market.example/path','']){
+            for(const method of ['POST','OPTIONS']){
+              const denied=await worker.fetch(corsreq(method,origin),mcpenv);assert.equal(denied.status,403);assert.equal(denied.headers.get('access-control-allow-origin'),null);
+            }
+          }
+          for(const origin of [undefined,'https://example.test']){
+            assert.equal((await worker.fetch(corsreq('POST',origin),{})).status,200);
+            assert.equal((await worker.fetch(corsreq('OPTIONS',origin),{})).status,204);
+          }
+          for(const headers of [{'Access-Control-Request-Method':'DELETE'},{'Access-Control-Request-Headers':'authorization'}]){
+            assert.equal((await worker.fetch(corsreq('OPTIONS',trustedOrigin,headers),mcpenv)).status,405);
+          }
           const version='2026-07-28';
           async function call(method,params={},modern=false,headers={},id=1){
             const h={'Content-Type':'application/json','Accept':'application/json, text/event-stream','User-Agent':'AEGI-controlled-functional/1.0',...(modern?{'MCP-Protocol-Version':version,'Mcp-Method':method,...(params.name?{'Mcp-Name':params.name}:{})}:{}),...headers};

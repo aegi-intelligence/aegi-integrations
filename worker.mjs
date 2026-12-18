@@ -60,10 +60,47 @@ function conversion(req,stage,outcome,method,errorCode){
  const source=/^AEGI-controlled-[a-z-]+\/[0-9.]+$/.test(ua)?"self_declared_control":"unattributed";
  console.log(JSON.stringify({event:"conversion_stage",stage,outcome,...qualifyBuyer(req),source,...(method?{rpc_method:method}:{}),...(errorCode?{error_code:errorCode}:{})}));
 }
+// MCP browser transport: exact trusted HTTPS origins only, no cookies or wildcard.
+const mcpCorsHeaders=["Content-Type","Accept","MCP-Protocol-Version","Mcp-Method","Mcp-Name","Mcp-Session-Id","Last-Event-ID"];
+function normalizedMcpOrigin(value){
+ if(typeof value!=="string"||value.length>253)return null;
+ try{const parsed=new URL(value);return parsed.protocol==="https:"&&parsed.origin===value?value:null;}catch{return null;}
+}
+async function mcpTransport(req,env,dispatch){
+ const origin=req.headers.get("Origin");
+ const ownOrigin=new URL(req.url).origin;
+ const allowedOrigins=String(env.AEGI_MCP_ALLOWED_ORIGINS??"").split(",").map(s=>normalizedMcpOrigin(s.trim())).filter(Boolean);
+ const trusted=origin===null||origin===ownOrigin||allowedOrigins.includes(normalizedMcpOrigin(origin));
+ function audit(outcome){
+  console.log(JSON.stringify({event:"mcp_origin_check",route:"/mcp",method:["OPTIONS","POST","GET","DELETE"].includes(req.method)?req.method:"other",outcome,origin:normalizedMcpOrigin(origin)??(origin===null?"absent":"invalid")}));
+ }
+ function cors(response){
+  const headers=new Headers(response.headers);
+  headers.append("Vary","Origin");
+  if(origin!==null&&trusted){
+   headers.set("Access-Control-Allow-Origin",origin);
+   headers.set("Access-Control-Allow-Methods","POST, OPTIONS");
+   headers.set("Access-Control-Allow-Headers",mcpCorsHeaders.join(", "));
+  }
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+ }
+ if(!trusted){audit("origin_denied");return cors(reply({error:"origin not allowed"},403));}
+ if(req.method==="OPTIONS"){
+  const requestedMethod=req.headers.get("Access-Control-Request-Method");
+  const requestedHeaders=(req.headers.get("Access-Control-Request-Headers")??"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);
+  if((requestedMethod&&requestedMethod!=="POST")||requestedHeaders.some(h=>!mcpCorsHeaders.some(allowed=>allowed.toLowerCase()===h))){
+   audit("preflight_not_allowed");return cors(new Response(null,{status:405,headers:{Allow:"POST, OPTIONS"}}));
+  }
+  audit("preflight_allowed");
+  const response=cors(new Response(null,{status:204,headers:{Allow:"POST, OPTIONS","Cache-Control":"no-store"}}));
+  response.headers.append("Vary","Access-Control-Request-Method, Access-Control-Request-Headers");
+  return response;
+ }
+ return cors(await dispatch(req,env));
+}
 async function mcp(req,env){
  const nativePaid=env.AEGI_ENABLE_MCP_X402==="1";
- const origin=req.headers.get("Origin");if(origin&&origin!==new URL(req.url).origin)return reply({error:"origin not allowed"},403);
- if(req.method!=="POST"){conversion(req,"mcp_transport","method_not_allowed");return new Response(null,{status:405,headers:{Allow:"POST"}});}
+ if(req.method!=="POST"){conversion(req,"mcp_transport","method_not_allowed");return new Response(null,{status:405,headers:{Allow:"POST, OPTIONS"}});}
  const reader=req.body?.getReader();if(!reader)return reply({error:"body required"},400);
  let size=0;const chunks=[];while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>(nativePaid?16384:8192)){await reader.cancel();conversion(req,"mcp_transport","body_too_large");return reply({error:"body too large"},413);}chunks.push(value);}
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
@@ -212,7 +249,7 @@ async function handle(req,env={}){
  try{const r=await fetch("https://raw.githubusercontent.com/aegi-intelligence/aegi-integrations/main/radar/"+file,{cf:{cacheTtl:60}});if(!r.ok)return reply({error:"report unavailable"},503);const d=await r.json();if(!d.timestamp)return reply({error:"invalid report"},503);return reply(d);}catch{return reply({error:"report unavailable"},503);}
  }
  if(req.method==="GET"&&path==="/execute"){conversion(req,"paid_execution_instructions","success");return reply(purchaseInstructions(env));}
- if(path==="/mcp")return mcp(req,env);
+ if(path==="/mcp")return mcpTransport(req,env,mcp);
  if(req.method==="GET"&&path===BEACON_PATH)return reply(beacon(env));
  if(req.method==="GET"&&path==="/robots.txt")return new Response("User-agent: *\nAllow: /\nDisallow: /private\nDisallow: /register\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=3600"}});
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
@@ -287,7 +324,7 @@ export default {async fetch(req,env){
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=[BEACON_PATH,"/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
- method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
+ method:["GET","POST","OPTIONS"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return publicDiscoveryPaths.has(path)?publicDiscoveryCors(response):response;
 }};
 
