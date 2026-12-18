@@ -29,6 +29,21 @@ npx -y @agentcash/discovery@latest discover https://aegi-integrations.malglaivec
 
 A PASS is limited to the documented checks. Never execute downstream actions without your own authorization and policy checks. On uncertain payment, recover the original operation rather than signing again. The Apify service and local toolkit below are separate offers.
 
+### Experimental x402 verification pilots (when enabled)
+
+| Pilot | Scope |
+| --- | --- |
+| POST `/transport-guard` | Compares caller-supplied versions, snapshot digests and target revisions; does not read or lock the destination. |
+| POST `/settlement-evidence` | Checks a finalized canonical Base USDC receipt for an exact adjacent authorization/transfer event pair; does not prove request attribution, delivery or refund entitlement. |
+
+Each conclusive check costs 0.01 USDC on Base via the existing x402 journal.
+Unfinalized or unavailable blockchain evidence is not charged. Both pilots have
+independent enable flags; their actual availability and input schemas are listed
+in the [live OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json).
+MCP discovery tool: `get_transport_settlement_offers` (free; paid execution via HTTP).
+Use your real criteria, obtain explicit payment authorization, and recover the same
+payment on uncertainty. See [pilot scope and qualifications](./guards/experimental/README.md).
+
 ## Stripe B2B — alternative to cryptocurrency
 
 [AEGI Stripe Live status](https://aegi-stripe-live.malglaivecyril.workers.dev/health) · [Contract terms](https://aegi-stripe-live.malglaivecyril.workers.dev/v1/contract-terms) · [Support](mailto:aegi.intelligence@proton.me). USD $0.01 per completed validation, with a customer-selected cap of 100–10,000 calls per UTC calendar month. No invitation or crypto wallet required. When live status reports `checkout_enabled: true`, use `POST /v1/enrollment/prepare`, then `POST /v1/enrollment/setup` with a private caller-generated token and the same cap and terms version. Complete explicit payer consent on the returned Stripe Checkout URL, then confirm via `POST /v1/enrollment/setup-status` with that session and the same token. Eligible authorized usage is collected at monthly close (minimum USD 0.50); no automatic renewal. The status endpoint is read-only and does not itself authorize payment or certify a collection. Existing x402 and Apify services remain unchanged.

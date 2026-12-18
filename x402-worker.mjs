@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { pilotEnabled,pilotOffer,pilotOffers,pilotPaths,pilotInput,evaluatePilot } from "./guards/experimental/public-pilot.mjs";
 import { GUARD_PATH, GUARD_URL, GUARD_MCP_RESOURCE, GUARD_DESCRIPTION, guardEnabled, guardInput, evaluateHostedGuard } from "./guards/hosted-guard.mjs";
 
 const testPayment = {
@@ -37,7 +38,10 @@ export function x402Manifest(request, env) {
     },{
       url:directUrl,description:directDescription,method:"POST",mimeType:"application/json",
       accepts:[paymentRequirements(selectPayment(env))]
-    }]
+    },...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
+      url:o.url,description:o.description,method:"POST",mimeType:"application/json",
+      accepts:[paymentRequirements(selectPayment(env))]
+    }))]
   });
 }
 
@@ -61,6 +65,34 @@ function guardChallenge(payment,request) {
   const description=payment.network==="eip155:8453"?GUARD_DESCRIPTION:"TESTNET ONLY: synthetic advisory Guard check; 0.001 test USDC. No real USDC payment or execution authority.";
   const details={x402Version:2,error:"Payment required",resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
+}
+function pilotChallenge(payment,path,discoveryOnly=false) {
+  const o=pilotOffer(path);
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit valid input before signing":"Payment required",
+    resource:{url:o.url,description:o.description,mimeType:"application/json"},
+    accepts:[paymentRequirements(payment)],
+    extensions:{bazaar:{info:{input:{type:"http",method:"POST",bodyType:"json",body:o.input_example},
+      output:{type:"json",example:o.output_example}},
+      schema:{$schema:"https://json-schema.org/draft/2020-12/schema",type:"object",
+      properties:{input:{type:"object",properties:{type:{const:"http"},method:{const:"POST"},bodyType:{const:"json"},body:o.input_schema},
+        required:["type","method","bodyType","body"]},output:{type:"object",properties:{type:{const:"json"},example:{type:"object"}},required:["type","example"]}},
+      required:["input","output"]}}}};
+  return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
+}
+async function readPilotInput(request,path,allowDiscovery=false){
+  const reader=request.body?.getReader();
+  if(!reader)return allowDiscovery?{discovery:true}:{error:"JSON body required",status:400};
+  let raw="",size=0;const decoder=new TextDecoder("utf-8",{fatal:true});
+  try{
+    for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
+      if(size>4096){await reader.cancel();return {error:"Body too large",status:413};}raw+=decoder.decode(value,{stream:true});}
+    raw+=decoder.decode();
+    if(allowDiscovery&&size===0)return {discovery:true};
+    const body=JSON.parse(raw);
+    if(allowDiscovery&&body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===0)return {discovery:true};
+    return pilotInput(path,body)?{body}:{error:"Invalid pilot input",status:400};
+  }catch{return {error:"Invalid JSON",status:400};}
+  finally{reader.releaseLock();}
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
 const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
@@ -320,7 +352,7 @@ export function qualifyBuyer(request, stage = "", network = "") {
   const identity = bot?.signedAgent === true ? "cloudflare_signed_agent" :
     bot?.verifiedBot === true ? "cloudflare_verified_bot" : "unknown";
   const declared = (request.headers.get("AEGI-Payment-Protocol") || "").trim().toLowerCase();
-  const proofPresent = ["/verify-transfer",directPath,GUARD_PATH].includes(new URL(request.url).pathname) &&
+  const proofPresent = ["/verify-transfer",directPath,GUARD_PATH,...pilotPaths].includes(new URL(request.url).pathname) &&
     Boolean(request.headers.get("PAYMENT-SIGNATURE"));
   const signal = proofPresent ? "x402_proof_present_unverified" :
     declared === "x402" ? "x402_self_declared" :
@@ -345,7 +377,7 @@ export function qualifyBuyer(request, stage = "", network = "") {
 
 // Server-generated per-request correlation; never log payment signatures, keys, payloads or customer data.
 function audit(request, stage, details = {}) {
-  console.log(JSON.stringify({ event: "payment_stage", route: [directPath,GUARD_PATH].includes(new URL(request.url).pathname) ? new URL(request.url).pathname : "/verify-transfer",
+  console.log(JSON.stringify({ event: "payment_stage", route: [directPath,GUARD_PATH,...pilotPaths].includes(new URL(request.url).pathname) ? new URL(request.url).pathname : "/verify-transfer",
     attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details,
     ...qualifyBuyer(request, stage, details.network) }));
 }
@@ -361,7 +393,7 @@ function withPaymentCors(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 function paymentPreflight(request) {
-  const methods = new URL(request.url).pathname === directPath ? "GET, POST, OPTIONS" : "POST, OPTIONS";
+  const methods = [directPath,...pilotPaths].includes(new URL(request.url).pathname) ? "GET, POST, OPTIONS" : "POST, OPTIONS";
   return new Response(null, {status:204, headers:{
     ...paymentCors,
     "Access-Control-Allow-Methods": methods,
@@ -397,8 +429,10 @@ async function verifyTransferInner(request, env) {
   const path=new URL(request.url).pathname;
   const direct = path === directPath;
   const guard = path === GUARD_PATH;
+  const pilot = pilotPaths.includes(path);
+  if(pilot&&!pilotEnabled(env,path)&&!(request.method==="POST"&&(request.headers.has("PAYMENT-SIGNATURE")||/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key")??""))))return reply(404,{error:"unknown route"});
   if(guard&&!guardEnabled(env))return reply(404,{error:"unknown route"});
-  if (request.method !== "POST" && !(direct && request.method === "GET")) return reply(405, { error: "POST required" }, { Allow: direct ? "GET, POST" : "POST" });
+  if (request.method !== "POST" && !((direct||pilot) && request.method === "GET")) return reply(405, { error: "POST required" }, { Allow: direct||pilot ? "GET, POST" : "POST" });
   const payment = selectPayment(env);
   const { payTo, network } = payment;
   if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
@@ -407,6 +441,7 @@ async function verifyTransferInner(request, env) {
   // GET is discovery only: never forward credentials or execute a paid operation.
   const resourceUrl=cdpPreviewResource(payment,request,env);
   if (direct && request.method === "GET") return directChallenge(payment,true,resourceUrl);
+  if (pilot && request.method === "GET") return pilotChallenge(payment,path,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
@@ -422,6 +457,12 @@ async function verifyTransferInner(request, env) {
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
       audit(request,"payment_input_preflight_passed");
     }
+    if(pilot){
+      if(request.headers.has("Idempotency-Key"))return reply(400,{error:"Invalid idempotency key"});
+      const parsed=await readPilotInput(request,path,true);
+      if(parsed.error)return reply(parsed.status,{error:parsed.error,payment_authorized:false});
+      return pilotChallenge(payment,path,parsed.discovery===true);
+    }
     return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment,resourceUrl);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
@@ -433,7 +474,7 @@ async function sendSaleBell(env, {network,amount,path,source}) {
     !/^[1-9][0-9]{0,20}$/.test(env.TELEGRAM_CHAT_ID??"")||
     !/^[0-9]+:[A-Za-z0-9_-]+$/.test(env.TELEGRAM_BOT_TOKEN??"")||
     !/^[1-9][0-9]{0,20}$/.test(amount??"")) return;
-  const service=path===directPath?"JSON Validation":path===GUARD_PATH?"Hosted Guard":"USDC Transfer Verification";
+  const service=pilotOffer(path)?.title??(path===directPath?"JSON Validation":path===GUARD_PATH?"Hosted Guard":"USDC Transfer Verification");
   const units=BigInt(amount), decimal=(units%1000000n).toString().padStart(6,"0").replace(/0+$/,"");
   const price=(units/1000000n).toString()+(decimal?"."+decimal:"");
   let outcome="failed";
@@ -507,10 +548,11 @@ export class AegiPaymentJournal extends DurableObject {
   async verify(request) {
     const signature = request.headers.get("PAYMENT-SIGNATURE");
     const path=new URL(request.url).pathname;
-    const direct = path===directPath, guard=path===GUARD_PATH;
+    const direct = path===directPath, guard=path===GUARD_PATH,pilot=pilotPaths.includes(path);
+    const pilotDisabled=pilot&&!pilotEnabled(this.guardEnv,path);
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
     const resourceUrl=cdpPreviewResource(this.payment,request,this.guardEnv);
-    const challenge = () => guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment,resourceUrl);
+    const challenge = () => pilot?pilotChallenge(this.payment,path):guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment,resourceUrl);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -526,6 +568,10 @@ export class AegiPaymentJournal extends DurableObject {
     if(direct){
       const parsed=await readDirectInput(request);
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
+      body=parsed.body;
+    }else if(pilot){
+      const parsed=await readPilotInput(request,path);
+      if(parsed.error)return reply(parsed.status,{error:parsed.error,payment_authorized:false});
       body=parsed.body;
     }else{
       const reader = request.body?.getReader();
@@ -548,7 +594,7 @@ export class AegiPaymentJournal extends DurableObject {
     const directResult=direct?validateJson(body):null;
     if(guard&&!guardInput(body)){audit(request,"payment_input_rejected",{reason:"invalid_guard_input"});return !signature?challenge():reply(400,{error:"Invalid authenticated guard input"});}
     const { transaction, recipient, amount } = body ?? {};
-    if (!direct && !guard && (typeof transaction !== "string" || !hash.test(transaction)
+    if (!direct && !guard && !pilot && (typeof transaction !== "string" || !hash.test(transaction)
       || typeof recipient !== "string" || !address.test(recipient)
       || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount))) {
       audit(request, "payment_input_rejected", { reason: "invalid_transfer_input" });
@@ -556,9 +602,9 @@ export class AegiPaymentJournal extends DurableObject {
     }
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
       (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const input = direct || guard ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
+    const input = direct || guard || pilot ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
     // Preserve legacy rows and shared authorization uniqueness. Never persist raw JSON records.
-    const serialized = direct || guard ? JSON.stringify([guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
+    const serialized = direct || guard || pilot ? JSON.stringify([pilot?path+":v1":guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
     if (previous) {
       if (previous.input !== serialized) { audit(request, "payment_conflict", { reason: "retry_input_mismatch" }); return reply(409, { error: "Request key already used" }); }
@@ -569,6 +615,7 @@ export class AegiPaymentJournal extends DurableObject {
         { "PAYMENT-RESPONSE": settlement });
     }
 
+    if(pilotDisabled)return reply(404,{error:"unknown route; no new settlements"});
     const { network, asset, payTo, facilitator, rpc: paymentRpc } = this.payment;
     const requirements = paymentRequirements(this.payment);
     if (!signature || signature.length > 8192) return challenge();
@@ -582,6 +629,14 @@ export class AegiPaymentJournal extends DurableObject {
       || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge(); }
 
+    if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge();}
+    if(pilot){
+      const authorizationId=authorization.from.toLowerCase()+":"+authorization.nonce.toLowerCase();
+      if(this.sql.exec("SELECT id FROM calls WHERE authorization = ?",authorizationId).toArray().length){
+        audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
+        return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
+      }
+    }
     if(guard&&proof.resource!=null&&![guardResource(this.payment,request),GUARD_MCP_RESOURCE].includes(proof.resource.url)){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
     // Guard pilot checks are evaluated before any settlement; invalid or stale
     // authenticated inputs are never billed. Recovery above does not re-evaluate.
@@ -619,7 +674,7 @@ export class AegiPaymentJournal extends DurableObject {
     }
     audit(request, "payment_verified", { network });
     let result;
-    try { result = guard ? guardResult : direct ? directResult : await verdict(input); }
+    try { result = pilot ? await evaluatePilot(path,body) : guard ? guardResult : direct ? directResult : await verdict(input); }
     catch (error) { const reason=evidenceReason(error); audit(request, "transfer_evidence_unavailable", { reason }); return reply(503,{status:"indeterminate",reason,settlement_started:false}); }
     if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable", settlement_started:false }); }
     audit(request, "verification_result_ready", { verdict: result.status });
@@ -668,3 +723,4 @@ export class AegiPaymentJournal extends DurableObject {
     return reply(200, { ...result, verification_id: id }, { "PAYMENT-RESPONSE": header });
   }
 }
+

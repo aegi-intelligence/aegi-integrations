@@ -12,7 +12,7 @@ import {paidToolCall,paidToolDefinitions} from "../payments-lab/mcp-x402-adapter
 const file=new URL("../x402-worker.mjs",import.meta.url);
 const source=(await readFile(file,"utf8"))
  .replace('import { DurableObject } from "cloudflare:workers";','class DurableObject { constructor(ctx,env){this.ctx=ctx;this.env=env;} }')
- .replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL("./hosted-guard.mjs",import.meta.url).href));
+ .replace('"./guards/hosted-guard.mjs"',JSON.stringify(new URL("./hosted-guard.mjs",import.meta.url).href)).replace('"./guards/experimental/public-pilot.mjs"',JSON.stringify(new URL("./experimental/public-pilot.mjs",import.meta.url).href));
 const {verifyTransfer,AegiPaymentJournal}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const address="0x"+"1".repeat(40),payer="0x"+"2".repeat(40),nonce="0x"+"3".repeat(64),tx="0x"+"4".repeat(64);
 const asset="0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";

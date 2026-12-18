@@ -1,0 +1,48 @@
+name: Transport Guard and Settlement Evidence pilot
+on:
+  pull_request:
+    paths:
+      - 'guards/experimental/**'
+      - 'worker.mjs'
+      - 'x402-worker.mjs'
+      - 'payments-lab/merchant-discovery.mjs'
+      - 'wrangler.jsonc'
+      - '.github/workflows/transport-settlement-pilot.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'guards/experimental/**'
+      - 'worker.mjs'
+      - 'x402-worker.mjs'
+      - 'wrangler.jsonc'
+permissions:
+  contents: read
+jobs:
+  local-and-historical:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: node --test guards/experimental/guards.test.mjs guards/experimental/public-pilot.test.mjs tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs tests/merchant-discovery.test.mjs
+      - run: node guards/experimental/historical-receipts.mjs
+      - run: node guards/experimental/qualify-public-release.mjs
+      - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/aegi-pilot-build
+  unsigned-production:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node guards/experimental/qualify-public-release.mjs --live

@@ -2,6 +2,7 @@ import { beacon, BEACON_PATH, BEACON_URL } from "./payments-lab/beacon.mjs";
 import { workflowOffer, workflowCandidate } from "./payments-lab/workflow-commercial-discovery.mjs";
 import { stripeOffer, stripeCandidate } from "./payments-lab/stripe-b2b-discovery.mjs";
 import { GUARD_PATH, guardEnabled } from "./guards/hosted-guard.mjs";
+import { pilotPaths,pilotEnabled,pilotOffers } from "./guards/experimental/public-pilot.mjs";
 import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab/merchant-discovery.mjs";
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
@@ -29,7 +30,9 @@ const publicDiscoveryPaths=new Set([BEACON_PATH,"/","/health","/catalog","/disco
 const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Accept","Access-Control-Max-Age":"600"};
 function publicDiscoveryCors(response){const headers=new Headers(response.headers);for(const [k,v] of Object.entries(publicCorsHeaders))headers.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 const describeServices=(env)=>[
- ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[]),stripeOffer,workflowOffer
+ ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[]),...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
+ id:"aegi-intelligence"+o.path,title:o.title,description:o.description,protocol:"x402",endpoint:o.url,direct_x402:o
+ })),stripeOffer,workflowOffer
 ];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
@@ -87,10 +90,15 @@ async function mcp(req,env){
  if(version&&!supported.includes(version))return reply({jsonrpc:"2.0",id:q.id,error:{code:-32022,message:"Unsupported protocol version",data:{supported,requested:version}}},400);
  if(q.method==="server/discover"){conversion(req,"mcp_discover","success");return reply({jsonrpc:"2.0",id:q.id,result:{resultType:"complete",supportedVersions:supported,capabilities:{tools:{},resources:{},prompts:{}},_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}});}
  
- const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_aegi_beacon","get_transfer_verification","get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services",...paidToolNames].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";const paid=paidToolNames.includes(stage);const detail=data.structuredContent;const outcome=paid&&data.isError&&detail?.x402Version===2&&Array.isArray(detail.accepts)?(detail.error==="Payment required"?"payment_required":"payment_not_accepted"):data.isError?"error":"success";conversion(req,stage,outcome,undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{...data._meta,"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
+ const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_aegi_beacon","get_transfer_verification","get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services","get_transport_settlement_offers",...paidToolNames].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";const paid=paidToolNames.includes(stage);const detail=data.structuredContent;const outcome=paid&&data.isError&&detail?.x402Version===2&&Array.isArray(detail.accepts)?(detail.error==="Payment required"?"payment_required":"payment_not_accepted"):data.isError?"error":"success";conversion(req,stage,outcome,undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{...data._meta,"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
  if(q.method==="initialize")return result({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-11-25",capabilities:{tools:{},resources:{},prompts:{}},serverInfo:{name:"aegi-discovery",version:"0.4.8"}});
  if(q.method==="ping")return result({});
- if(q.method==="tools/list")return result({tools:nativePaid?[...mcpTools,...paidToolDefinitions(directValidation,transferVerification,env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1",guardEnabled(env))]:mcpTools});
+ if(q.method==="tools/list"){
+ const pilotTools=pilotOffers.some(o=>pilotEnabled(env,o.path))?[{name:"get_transport_settlement_offers",
+ description:"Free discovery of advisory Transport Guard and/or Base USDC Settlement Evidence x402 HTTP pilots, with live availability, schemas and limits. Does not authorize payment.",
+ inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}}]:[];
+ return result({tools:[...mcpTools,...pilotTools,...(nativePaid?paidToolDefinitions(directValidation,transferVerification,env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1",guardEnabled(env)):[])]});
+ }
  if(q.method==="resources/list")return result({resources:[]});
  if(q.method==="resources/templates/list")return result({resourceTemplates:[]});
  if(q.method==="prompts/list")return result({prompts:[]});
@@ -100,6 +108,10 @@ async function mcp(req,env){
  const name=q.params?.name;
  if(name==="get_aegi_beacon"){const data=beacon(env);return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(nativePaid&&paidToolNames.includes(name))return result(await paidToolCall({req,env,name,args:q.params?.arguments,meta,verifyTransfer,validateJson}));
+ if(name==="get_transport_settlement_offers"){
+  const data={offers:pilotOffers.filter(o=>pilotEnabled(env,o.path)),payment_authorized:false,execution_authorized:false};
+  return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
+ }
  if(name==="get_transfer_verification")return result({content:[{type:"text",text:JSON.stringify(transferVerification)}]});
  if(name==="get_direct_validation"){const data={...directValidation,mainnet_available:merchantAvailable(env),payment_authorized:false,execution_authorized:false};return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(name==="prepare_json_validation"){
@@ -221,7 +233,11 @@ async function handle(req,env={}){
  const matched=[...terms].filter(t=>words.has(t));
  const hasCryptoIntent=["optimism","usdc","crypto","blockchain","refund","remboursement","transfert","transfer"].some(t=>terms.has(t));
  return matched.length&&hasCryptoIntent?[{id:cryptoService.id,score:matched.length/terms.size,matched_terms:matched,protocol:cryptoService.protocol,endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification,verified:false,execution_authorized:false}]:[];
-})():[]).concat(stripeCandidate(terms,count,budget,n.protocols),workflowCandidate(terms,budget,n.protocols)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+})():[]).concat(count===1&&(!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)?pilotOffers.filter(o=>pilotEnabled(env,o.path)).flatMap(o=>{
+ const words=tokens(o.title+" "+o.description),matched=[...terms].filter(t=>words.has(t));
+ const relevant=o.path==="/transport-guard"?["transport","obsolete","stale","revision","version","concurrency","crm"]:["settlement","receipt","nonce","usdc","base","reconciliation"];
+ return matched.length&&relevant.some(t=>terms.has(t))?[{id:"aegi-intelligence"+o.path,score:matched.length/terms.size,matched_terms:matched,protocol:"x402",endpoint:o.url,estimated_minimum_usd:0.01,direct_x402:o,verified:false,execution_authorized:false}]:[];
+ }):[]).concat(stripeCandidate(terms,count,budget,n.protocols),workflowCandidate(terms,budget,n.protocols)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
  conversion(req,path==="/match"?"match":"discover",results.length?"candidate_found":"no_candidate");
  recordDiscoveryDemand(terms,results,path,req);
  return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
@@ -234,7 +250,7 @@ export default {async fetch(req,env){
  if(path==="/a2a"||path==="/a2a/v0.3")return a2a(req,env,{verifyTransfer,validateJson},path==="/a2a/v0.3");
  if(path==="/validate-json-mpp")return workerMpp(req,env);
  if(path===GUARD_PATH){if(!guardEnabled(env))return reply({error:"unknown route"},404);return verifyTransfer(req,env);}
- if(path==="/verify-transfer"||path==="/validate-json")return verifyTransfer(req,env);
+ if(path==="/verify-transfer"||path==="/validate-json"||pilotPaths.includes(path))return verifyTransfer(req,env);
  if(path==="/private"||path==="/private/cdp-check"||path==="/private/optimism-check")return privateDashboard(req,env,optimismDiagnostic);
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=[BEACON_PATH,"/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
@@ -242,3 +258,4 @@ export default {async fetch(req,env){
  method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return publicDiscoveryPaths.has(path)?publicDiscoveryCors(response):response;
 }};
+
