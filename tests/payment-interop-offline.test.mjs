@@ -68,9 +68,52 @@ test("missing recipient is fail-closed and browser-readable",async()=>{
   assert.equal(r.status,503);cors(r);
   assert.equal(r.headers.get("payment-response"),null);
 });
-test("unsupported method stays 405",async()=>{
-  const r=await verifyTransfer(req("/verify-transfer","GET"),env);
-  assert.equal(r.status,405);cors(r);
+for (const path of ["/validate-json","/verify-transfer"]) {
+  for (const method of ["GET","HEAD"]) test(path+" "+method+" exposes discovery terms without journal access, even with payment headers",async()=>{
+    for(const headers of [{},{"PAYMENT-SIGNATURE":"synthetic-proof","Idempotency-Key":"a".repeat(64)}]){
+      const r=await verifyTransfer(req(path,method,headers),env);
+      assert.equal(r.status,402);cors(r);
+      assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
+      assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);
+      const terms=decode(r.headers.get("PAYMENT-REQUIRED"));
+      assert.equal(terms.resource.url,base+path);
+      assert.equal(terms.accepts[0].amount,"10000");
+      assert.equal(terms.extensions.bazaar.info.input.method,"POST");
+      if(method==="HEAD") assert.equal(await r.text(),"");
+      else assert.deepEqual(await r.json(),terms);
+    }
+  });
+  for (const method of ["PUT","PATCH","DELETE"]) test(path+" "+method+" remains unsupported",async()=>{
+    const r=await verifyTransfer(req(path,method),env);
+    assert.equal(r.status,405);cors(r);
+    assert.equal(r.headers.get("PAYMENT-REQUIRED"),null);
+    assert.equal(r.headers.get("Allow"),"GET, HEAD, POST, OPTIONS");
+  });
+}
+test("HEAD missing recipient fails closed with no body",async()=>{
+  const r=await verifyTransfer(req("/verify-transfer","HEAD"),{});
+  assert.equal(r.status,503);assert.equal(await r.text(),"");
+  assert.equal(r.headers.get("PAYMENT-REQUIRED"),null);
+});
+for (const body of [undefined,"","{}"]) test("transfer empty unsigned POST remains free discovery "+String(body),async()=>{
+  const r=await verifyTransfer(req("/verify-transfer","POST",{},body),env);
+  assert.equal(r.status,402);assert.equal(r.headers.get("AEGI-Discovery-Only"),"true");
+});
+for (const body of ["{","null",JSON.stringify({transaction:"bad"}),JSON.stringify({transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:0}),JSON.stringify({padding:"x".repeat(4096)})]) test("transfer invalid or oversized unsigned POST rejects before offering payment",async()=>{
+  const r=await verifyTransfer(req("/verify-transfer","POST",{},body),env);
+  assert.ok([400,413].includes(r.status));assert.equal(r.headers.get("PAYMENT-REQUIRED"),null);
+  assert.equal((await r.json()).payment_authorized,false);
+});
+test("transfer valid input receives operational challenge and complete logs",async()=>{
+  const log=[],original=console.log;console.log=(s)=>log.push(JSON.parse(s));
+  try{
+    const r=await verifyTransfer(req("/verify-transfer","POST",{},JSON.stringify({transaction:"0x"+"1".repeat(64),recipient:"0x"+"2".repeat(40),amount:"10000"})),env);
+    assert.equal(r.status,402);assert.equal(r.headers.get("AEGI-Discovery-Only"),null);
+    assert.ok(log.some(x=>x.stage==="payment_input_preflight_passed"));
+    const end=log.find(x=>x.stage==="payment_request_finished");
+    assert.equal(end.http_method,"POST");assert.equal(end.protocol_hint,"none");assert.equal(end.discovery_only,false);
+    assert.ok(!JSON.stringify(log).includes("0x"+"1".repeat(64)));
+  }finally{console.log=original;}
 });
 
 test("facilitator reasons use an allowlist and never retain free-form data",()=>{
