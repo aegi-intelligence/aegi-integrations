@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {registerHooks} from "node:module";
 import {DatabaseSync} from "node:sqlite";
 import {createHash,createHmac} from "node:crypto";
-import {INVOICE_PATH, pilotOffer} from "../experimental/public-pilot.mjs";
+import {INVOICE_PATH, pilotOffer, pilotOffers} from "../experimental/public-pilot.mjs";
 import {invoiceExample} from "./invoice-offer.mjs";
 import {validateIBAN} from "../iban/iban-integrity.mjs";
 registerHooks({resolve(specifier,context,nextResolve){
@@ -52,6 +52,9 @@ function harness({reject=false,settlementUnavailable=false}={}){
 const privateMarkers=[iban,'PRIVATE-INVOICE-ID','PRIVATE-BENEFICIARY-ID'];
 function noPrivate(s){for(const marker of privateMarkers)assert.ok(!s.includes(marker),`privacy marker leaked`);}
 async function assertNoPrivate(h,response){noPrivate(await response.clone().text());noPrivate(JSON.stringify([...response.headers]));noPrivate(h.outbound.join('\n'));noPrivate(h.logs.join('\n'));assert.match(response.headers.get('Cache-Control'),/no-store/);}
+test('all pilot Bazaar resource descriptions fit the 500-character catalog limit',()=>{
+ for(const o of pilotOffers)assert.ok(o.description.length>0&&o.description.length<=500,o.path);
+});
 test('free discovery and malformed/unsupported/disabled input do not enter journal',async()=>{
  const h=harness();try{
   assert.equal(validateIBAN(iban).valid_structure,true);
