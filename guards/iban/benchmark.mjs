@@ -1,0 +1,10 @@
+import { performance } from 'node:perf_hooks';
+import { REGISTRY } from './registry.mjs';
+import { validateIBAN } from './iban-integrity.mjs';
+const decimal=s=>s.replace(/[A-Z]/g,c=>String(c.charCodeAt(0)-55));
+const inputs=Object.entries(REGISTRY).map(([c,fmt])=>{const b=[...fmt.matchAll(/(\d+)!([nac])/g)].map(([,n,t])=>({a:'Z',n:'7',c:'X'}[t]).repeat(+n)).join('');return c+String(98n-BigInt(decimal(b+c+'00'))%97n).padStart(2,'0')+b;});
+for(let i=0;i<100_000;i++)validateIBAN(inputs[i%inputs.length]);
+const count=1_000_000; const start=performance.now(), cpu=process.cpuUsage();let pass=0;
+for(let i=0;i<count;i++)if(validateIBAN(inputs[i%inputs.length]).valid_structure===true)pass++;
+const elapsed=performance.now()-start, usage=process.cpuUsage(cpu);console.log(JSON.stringify({inputs:inputs.length,count,pass,elapsed_ms:elapsed,cpu_ms:(usage.user+usage.system)/1000,mean_wall_microseconds:elapsed*1000/count,mean_cpu_microseconds:(usage.user+usage.system)/count,scope:'local warmed Node.js only; no HTTP, journal, payment or production cost'},null,2));
+if(pass!==count)process.exitCode=1;
