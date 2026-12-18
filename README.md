@@ -252,3 +252,9 @@ The check compares a finalized native USDC transfer on Optimism Mainnet with the
 
 - [OpenAPI](https://aegi-integrations.malglaivecyril.workers.dev/openapi.json)
 - [Machine-readable x402 manifest](https://aegi-integrations.malglaivecyril.workers.dev/.well-known/x402.json)
+
+
+### AEGI IBAN Integrity
+- `POST /validate-iban`: x402 V2 exact USDC on Base, 0.01 USDC per conclusive structural check. Discover via `GET /validate-iban`, catalog, x402 manifest and MCP `get_iban_integrity_offer`.
+- Submit only `{"iban":"<IBAN>"}` in the HTTPS JSON body. No submitted IBAN in request URLs, headers, payment metadata or MCP discovery. No raw IBAN retained or returned. Scope: national format and MOD-97, **not** ownership, account existence, payee verification or execution authority.
+- See [qualification, privacy and recovery contract](guards/iban/README.md).

@@ -1,11 +1,13 @@
 // Public paid-pilot contract: comparisons only, never authenticated business authority.
 // Disabled unless explicitly enabled by an operator after integration qualification.
 import { object, digest, uint, address, hash, hex, quantity, sameHex, addressTopic, verdict } from "./common.mjs";
+import { validateIBANRequest } from "../iban/iban-integrity.mjs";
 import { CHAIN, USDC, TRANSFER, AUTH_USED } from "./settlement-evidence.mjs";
 
 export const TRANSPORT_PATH="/transport-guard";
 export const SETTLEMENT_PATH="/settlement-evidence";
-export const pilotPaths=[TRANSPORT_PATH,SETTLEMENT_PATH];
+export const IBAN_PATH="/validate-iban";
+export const pilotPaths=[TRANSPORT_PATH,SETTLEMENT_PATH,IBAN_PATH];
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 const uint64=(1n<<64n)-1n;
 const exact=(x,fields)=>object(x)&&Object.keys(x).length===fields.length&&fields.every(k=>Object.hasOwn(x,k));
@@ -34,10 +36,15 @@ export const pilotOffers=[
     "Read-only Base Mainnet native USDC exact-match receipt check: finalized canonical transaction, adjacent AuthorizationUsed and matching Transfer, expected payer, recipient, nonce and amount. Confirms observed event pair only, not request attribution, delivery, refund entitlement or independent purchase. 0.01 USDC on Base for a conclusive check; missing/unfinalized evidence is not charged.",
     settlementFields,{transaction:tx,payer:addr,recipient:addr,amount:{type:"string",pattern:"^[1-9][0-9]{0,77}$"},nonce:tx},
     {transaction:h("1"),payer:a("2"),recipient:a("3"),amount:"10000",nonce:h("4")},
-    {status:"MATCH",reason:"matching_finalized_event_pair",proof_scope:"receipt_event_pair_only",execution_authorized:false})
+    {status:"MATCH",reason:"matching_finalized_event_pair",proof_scope:"receipt_event_pair_only",execution_authorized:false}),
+  make(IBAN_PATH,"AEGI IBAN Integrity",
+    "Private deterministic IBAN/RIB structure verification: country format, length, BBAN character classes and ISO 13616 MOD-97 checksum. No account existence, ownership, beneficiary-name or payment authorization. Only submit an IBAN in the HTTPS JSON body, never in URLs or payment metadata. No raw IBAN is retained, echoed or sent to the payment facilitator. Conclusive checks cost 0.01 USDC on Base; unsupported countries or malformed requests are not charged.",
+    ["iban"],{iban:{type:"string",minLength:1,maxLength:64,pattern:"^[A-Za-z0-9 ]+$"}},
+    {iban:"FR0000000000000000000000000"},
+    {status:"INVALID_STRUCTURE",reason:"noncanonical_check_digits",valid_structure:false,scope:"iban_structure_only",account_existence:"not_checked",account_ownership:"not_checked",execution_authorized:false})
 ];
 export const pilotOffer=path=>pilotOffers.find(o=>o.path===path);
-export const pilotEnabled=(env,path)=>pilotPaths.includes(path)&&env?.[path===TRANSPORT_PATH?"AEGI_ENABLE_TRANSPORT_GUARD_PILOT":"AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT"]==="1"&&
+export const pilotEnabled=(env,path)=>pilotPaths.includes(path)&&env?.[path===TRANSPORT_PATH?"AEGI_ENABLE_TRANSPORT_GUARD_PILOT":path===SETTLEMENT_PATH?"AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT":"AEGI_ENABLE_IBAN_INTEGRITY_PILOT"]==="1"&&
   env?.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&address(env.AEGI_PROD_RECIPIENT);
 const rev=x=>typeof x==="string"&&x.length>0&&x.length<=256&&/^[\x21-\x7e]+$/.test(x)&&!x.startsWith("W/");
 export function pilotInput(path,b){
@@ -45,6 +52,7 @@ export function pilotInput(path,b){
     digest(b.incomingDigest)&&digest(b.currentDigest)&&rev(b.expectedRevision)&&rev(b.currentRevision);
   if(path===SETTLEMENT_PATH)return exact(b,settlementFields)&&hash(b.transaction)&&address(b.payer)&&address(b.recipient)&&
     uint(b.amount)&&BigInt(b.amount)>0n&&hash(b.nonce);
+  if(path===IBAN_PATH)return exact(b,["iban"])&&typeof b.iban==="string"&&b.iban.length>=1&&b.iban.length<=64&&/^[A-Za-z0-9 ]+$/.test(b.iban)&&b.iban.trim().length>0;
   return false;
 }
 export function compareSubmittedVersions(b){
@@ -114,6 +122,7 @@ export function compareFinalizedPair(b,r,finalized,canonical){
 export async function evaluatePilot(path,b,fetcher=(...args)=>fetch(...args)){
   if(!pilotInput(path,b))return null;
   if(path===TRANSPORT_PATH)return compareSubmittedVersions(b);
+  if(path===IBAN_PATH){const result=validateIBANRequest(b);return result.status==="INDETERMINATE"?null:result;}
   for(const node of nodes){
     try{
       const signal=AbortSignal.timeout(6000);
