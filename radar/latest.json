@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-18T07:16:41.514574+00:00",
+  "timestamp": "2026-12-18T18:58:22.565776+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,11 +18,11 @@
       "errors": []
     }
   },
-  "unique_signals": 27,
+  "unique_signals": 38,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 19,
-      "last_7d": 18,
+      "sample_count_30d": 17,
+      "last_7d": 16,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 9,
@@ -34,55 +34,51 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/maddevsio/i247/issues/1134",
-        "https://github.com/KINGMAKER-SYSTEMS/ocean/issues/1585",
-        "https://github.com/MrJackSpade/SuperMetroidDecomp/issues/8",
-        "https://github.com/clockgrove/pendulum/issues/1388",
-        "https://github.com/yesoreyeram/grafana-entire-app/issues/21"
+        "https://github.com/karasho62/JOB_SCRAPER/issues/545",
+        "https://github.com/karasho62/JOB_SCRAPER/issues/533",
+        "https://github.com/datafaust/lead-generator/issues/28",
+        "https://github.com/primandproper/primitives-go/issues/177",
+        "https://github.com/notlabs/nusage/issues/89"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
+      "sample_count_30d": 18,
+      "last_7d": 18,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 1,
-      "purchase_language_count": 1,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/Luminous-Dynamics/symtropy/issues/8237",
-        "https://github.com/wtasg/ui/issues/36",
-        "https://github.com/erga-sh/erga/issues/164",
-        "https://github.com/erga-sh/erga/issues/161",
-        "https://github.com/erga-sh/erga/issues/160"
+        "https://github.com/KomeiDiSanXian/remilia/issues/485",
+        "https://github.com/KomeiDiSanXian/remilia/issues/489",
+        "https://github.com/acc-aqt/Hopet/issues/1",
+        "https://github.com/KomeiDiSanXian/remilia/issues/484",
+        "https://github.com/AbdelrahmanAhmedSAE/kanban-app/issues/13"
       ]
     },
     "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/lioramilbaum/software-factory/issues/46"
-      ]
+      "sources": [],
+      "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -90,8 +86,9 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/higamigu/skm/issues/27",
-        "https://github.com/prashantrajm/Leadly/issues/40"
+        "https://github.com/KevinMenden/rohditor/issues/475",
+        "https://github.com/nwverse/persona/issues/35200",
+        "https://github.com/kjanat/micro509/issues/343"
       ]
     }
   },
