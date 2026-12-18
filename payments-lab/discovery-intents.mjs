@@ -7,6 +7,7 @@ export function discoveryTerms(query){
 }
 export const searchTags=Object.freeze({
   json:["json","schema","required fields","missing fields","duplicate identifiers","data integrity","integrite des donnees","champs obligatoires","datos json"],
+  invoice:["invoice integrity","invoice verification","invoice before payment","purchase order match","invoice amount consistency","verification facture avant paiement","coherence facture","factura antes de pago"],
   iban:["iban","rib","bban","mod97","mod-97","bank account format","account checksum","structure iban","format bancaire","formato iban","iban pruefung"],
   transport:["transport guard","stale writes","stale snapshot","version conflict","optimistic concurrency","lost update","ecriture obsolete","conflit de version","revision"],
   settlement:["settlement evidence","settlement verification","base usdc","authorizationused","payment receipt on base","preuve de reglement","rapprochement on-chain","nonce"],
@@ -49,7 +50,9 @@ export function discoveryIntents(terms){
   const conflict=has("conflict","conflicts","conflit","conflits","concurrency","concurrent","concurrence","concurrente","konflikt");
   const transport=all("transport","guard")||stale&&version||version&&conflict||all("lost","update")||all("optimistic","concurrency")||all("conditional","write")||all("conflit","version");
   const jsonExplicit=has("json","schema","schemas")||has("fields","field","champs","champ","campos","feld","felder")&&has("missing","required","obligatoire","obligatoires","manquant","manquants","null","blank","requis","requeridos")||has("duplicate","duplicates","doublon","doublons","duplicados","duplikate")&&has("id","ids","identifier","identifiers","identifiant","identifiants");
-  const genericInvoice=has("invoice","facture","rechnung","factura","fattura","fatura")&&has("payment","paiement","pay","reglement","pago","zahlung","pagamento","validate","validation","verify","verification");
+  const genericInvoice=has("invoice","facture","rechnung","factura","fattura","fatura")&&has("payment","paiement","pay","reglement","pago","zahlung","pagamento","validate","validation","verify","verification","integrity","integrite","verifier","valider","coherence","controle","validar","verificar");
+  // Route only consistency checks that fit the caller-supplied invoice/order/payment contract.
+  const invoice=genericInvoice&&!jsonExplicit&&!ibanOwnership&&!has("authenticity","authenticite","legal","juridique","fraud","fraude","ocr","pdf","extract","extraction","generate","generer","create","creation","compliance","conformite","ownership","owner","existence","taxrate","statutory")&&(check||has("match","matching","coherence","consistent","consistency","correspondance"))&&!initiate;
   const duplicatePayment=has("duplicate","duplicates","doublon","doublons","duplicado","duplicados","double")&&has("payment","payments","paiement","paiements","pago","zahlung","pagamento");
   const sensitiveTask=ibanName||account||transport||settlement||transfer||ibanOwnership||genericInvoice||duplicatePayment;
   const json=jsonExplicit||!sensitiveTask&&has("data","donnees","datos","daten","dati","dados","records","record","enregistrements","registros","datensatze","recordset")&&check;
@@ -58,9 +61,10 @@ export function discoveryIntents(terms){
   const explicitApify=has("apify","mcp")&&json;
   // Do not infer the broad JSON service merely from a specific regulated task;
   // an explicit JSON/schema/field request still remains a valid separate need.
-  return {iban,transport,settlement,transfer,json,explicitLocal,explicitStripe,explicitApify,uncoveredInvoice:genericInvoice&&!json,uncoveredDuplicatePayment:duplicatePayment&&!json,uncoveredOwner:ibanOwnership&&!structure};
+  return {iban,transport,settlement,transfer,invoice,json,explicitLocal,explicitStripe,explicitApify,uncoveredInvoice:genericInvoice&&!json,uncoveredDuplicatePayment:duplicatePayment&&!json,uncoveredOwner:ibanOwnership&&!structure};
 }
 const vocabulary={
+ invoice:["invoice","facture","rechnung","factura","fattura","fatura","integrity","integrite","validation","validate","verification","verify","check","verifier","valider","payment","paiement","pay","reglement","purchase","order","commande","amount","montant","coherence","consistency","beneficiary","beneficiaire","match","matching","correspondance"],
  json:["json","schema","schemas","data","donnees","datos","daten","dati","dados","records","record","enregistrements","registros","datensatze","field","fields","champs","champ","campos","feld","felder","duplicate","duplicates","doublon","doublons","duplicados","id","ids","identifier","identifiers","identifiant","identifiants","required","missing","obligatoires","obligatoire","manquant","validation","validate","integrity","integrite","verification","verify","valider","verifier","apify","mcp"],
  iban:["iban","rib","bban","mod97","97","bank","banking","bancaire","banque","banco","bancaria","bancario","account","accounts","compte","cuenta","conta","konto","bankkonto","format","structure","structural","checksum","length","longueur","formato","estructura","estrutura","struktur","validation","validate","verification","verify","controle","verifier","prufung","pruefen"],
  transport:["transport","guard","stale","obsolete","obsoletes","obsoleta","obsoleto","outdated","veraltet","version","versions","revision","revisions","snapshot","snapshots","ecriture","ecritures","write","writes","update","updates","conflict","conflicts","conflit","conflits","concurrency","concurrent","concurrence","optimistic","lost","conditional","actualizacion","schreibzugriff"],
@@ -75,3 +79,4 @@ export function rankMatched(terms,kind,tier){
   // Intent tier dominates surface overlap; overlap breaks ties within a tier.
   return {score:Number((tier+0.049*matched_terms.length/terms.size).toFixed(6)),matched_terms,ranking_version:RANKING_VERSION};
 }
+

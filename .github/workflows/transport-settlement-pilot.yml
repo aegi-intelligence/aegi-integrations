@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm install --ignore-scripts --no-audit --no-fund
-      - run: node --test guards/iban/iban-integrity.test.mjs guards/iban/iban-x402.test.mjs guards/experimental/guards.test.mjs guards/experimental/public-pilot.test.mjs tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs tests/merchant-discovery.test.mjs
+      - run: node --test guards/iban/iban-integrity.test.mjs guards/iban/iban-x402.test.mjs guards/invoice/invoice-integrity.test.mjs guards/invoice/invoice-x402.test.mjs guards/experimental/guards.test.mjs guards/experimental/public-pilot.test.mjs tests/payment-interop-offline.test.mjs tests/mcp-x402-adapter.test.mjs tests/merchant-discovery.test.mjs
       - run: node guards/experimental/historical-receipts.mjs
       - run: node guards/experimental/qualify-public-release.mjs
       - run: npx --no-install wrangler deploy --dry-run --outdir /tmp/aegi-pilot-build
@@ -48,3 +48,4 @@ jobs:
         with:
           node-version: '24'
       - run: node guards/experimental/qualify-public-release.mjs --live
+

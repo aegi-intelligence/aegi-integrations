@@ -48,7 +48,11 @@ export const cases=[
  ["Polygon USDC transfer verification",null],
  ["Solana USDC settlement verification",null],
  ["Base USDT transfer verification",null],
- ["verify invoice before payment",null],
+ ["verify invoice before payment","validate-invoice"],
+ ["invoice integrity","validate-invoice"],
+ ["vérifier une facture avant paiement","validate-invoice"],
+ ["verify invoice authenticity",null],
+ ["verify PDF invoice before payment",null],
  ["prevent duplicate payment",null],
  ["payment validation",null],
  ["validation",null],
@@ -70,7 +74,10 @@ export const otherCases=[
  {query:"Stripe B2B",protocols:["https"],id:prefix+"stripe-json-b2b"},
  {query:"Stripe JSON validation",id:prefix+"stripe-json-b2b"},
  {query:"IBAN validation",protocols:["https"],id:null},
- {query:"verify invoice before payment",id:null},
+ {query:"verify invoice before payment",id:prefix+"validate-invoice"},
+ {query:"invoice integrity",protocols:["x402"],max_cost_usd:0.009,id:null},
+ {query:"invoice integrity",records:2,id:null},
  {query:"prevent duplicate payment",id:null},
  {query:"validate beneficiary account",id:null}
 ];
+

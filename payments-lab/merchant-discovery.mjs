@@ -1,6 +1,6 @@
 import { workflowOffer, workflowGuide } from "./workflow-commercial-discovery.mjs";
 import { stripeOffer } from "./stripe-b2b-discovery.mjs";
-import { pilotEnabled,pilotOffers,IBAN_PATH } from "../guards/experimental/public-pilot.mjs";
+import { pilotEnabled,pilotOffers,IBAN_PATH,INVOICE_PATH } from "../guards/experimental/public-pilot.mjs";
 // Merchant discovery only. No signing, payment execution or new payment requirements.
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 export function merchantEnabled(env={}){
@@ -38,7 +38,7 @@ doc.info.contact = {
   op.responses["200"].headers={"PAYMENT-RESPONSE":{description:"Base64 encoded settlement receipt",schema:{type:"string"}}};
  }
  for(const o of pilotOffers.filter(o=>pilotEnabled(env,o.path))){
-  doc.paths[o.path]={post:{operationId:o.path==="/transport-guard"?"transportGuard":o.path===IBAN_PATH?"validateIbanIntegrity":"settlementEvidence",
+  doc.paths[o.path]={post:{operationId:o.path==="/transport-guard"?"transportGuard":o.path===IBAN_PATH?"validateIbanIntegrity":o.path===INVOICE_PATH?"validateInvoiceIntegrity":"settlementEvidence",
    summary:o.title,description:o.description,tags:["Experimental","Verification"],security:[],
    "x-payment-info":{protocols:[{x402:{}}],price:{mode:"fixed",currency:"USD",amount:"0.01"}},
    requestBody:{required:true,content:{"application/json":{schema:o.input_schema,example:o.input_example}}},
@@ -46,7 +46,7 @@ doc.info.contact = {
      headers:{"PAYMENT-RESPONSE":{schema:{type:"string"}}},content:{"application/json":{schema:{type:"object"},example:o.output_example}}},
      "400":{description:"Invalid input, not charged"},"402":{description:"Explicit x402 authorization required",headers:{"PAYMENT-REQUIRED":{schema:{type:"string"}}}},
      "409":{description:"Conflict or pending settlement; recover original request, do not pay again"},
-     ...(o.path===IBAN_PATH?{"413":{description:"Body exceeds 512 bytes, not charged"},"415":{description:"JSON Content-Type required, not charged"},"422":{description:"Unsupported IBAN country, not charged"}}:{}),
+     ...([IBAN_PATH,INVOICE_PATH].includes(o.path)?{"413":{description:o.path===INVOICE_PATH?"Body exceeds 32768 bytes, not charged":"Body exceeds 512 bytes, not charged"},"415":{description:"JSON Content-Type required, not charged"},"422":{description:"Unsupported IBAN country, not charged"}}:{}),
      "503":{description:"Indeterminate or unavailable; reconcile existing payment if any"}}}};
  }
  // Advertise MPP only when the existing live route is configured; never expose secrets.
@@ -88,4 +88,5 @@ export function merchantGuide(env){
  const pilots=pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>"\n- "+o.title+": "+o.url+" — "+o.description).join("");
  return new Response(guide+(pilots?"\n\n## Experimental paid checks"+pilots:"")+workflowGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
+
 
