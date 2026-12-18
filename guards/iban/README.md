@@ -1,10 +1,10 @@
-# AEGI IBAN Integrity — qualification laboratory
+# AEGI IBAN Integrity — qualification and x402 release
 
-2026-12-18. Experimental research branch only; no route, no production deployment, no payment, no new Cloudflare resource.
+2026-12-18. Release candidate on the existing x402 HTTP worker and payment journal; no new Cloudflare namespace or infrastructure service. Runtime availability is controlled by AEGI_ENABLE_IBAN_INTEGRITY_PILOT and the mainnet settlement flag.
 
 ## Product hypothesis
 
-A deterministic pre-execution check on an IBAN, with `VALID_STRUCTURE`, `INVALID_STRUCTURE` or `INDETERMINATE` (unregistered/unsupported country). Candidate public route: `POST /validate-iban`; candidate experimental price: 0.01 USDC via x402, in line with comparable AEGI checks. This is a market hypothesis, not a published offer.
+A deterministic pre-execution check on an IBAN, with `VALID_STRUCTURE`, `INVALID_STRUCTURE` or `INDETERMINATE` (unregistered/unsupported country). Public route: `POST /validate-iban`; experimental price: 0.01 USDC via x402, in line with comparable AEGI checks. Paid service, subject to runtime flag; market adoption remains a hypothesis.
 
 Input contract: JSON object containing exactly `iban` (string, bounded to 64 raw characters). Accepts ASCII lowercase and presentation spaces only. Rejects controls, line separators, Unicode confusables, punctuation and noncanonical check digits. Country code, national length, BBAN character types and ISO/IEC 7064 MOD97-10 are examined locally. No network request, persistence, remittance, or account-identifying output in the validation core.
 
@@ -23,9 +23,19 @@ Prior AEGI analysis on 17 Dec 2026 reported 246 IBAN searches across 400 NoHuman
 
 The EPC's Verification of Payee description distinguishes matching a payee name and IBAN via payment service providers: https://www.europeanpaymentscouncil.eu/what-we-do/other-schemes/verification-payee-vop. Do not market the structural check as that service.
 
-## Release gates (not fulfilled by lab)
+## Release gates and privacy contract
 
 1. Verify registry factual format updates against the authority before shipment; document scope and version, especially LT/SV extraction reconciliation; retain synthetic regression fixtures, never publish customer account numbers.
 2. Implement bounded HTTP JSON body, closed-schema preflight, unsigned price terms and strict separation between discovery / valid input / actual payment authorization / settlement / result; reuse existing journal without raw account data or deterministic low-entropy identifiers; fail closed. Define retention and restricted logging, no IBAN in URL, query parameters, telemetry, facilitator metadata, or public traces. Do not infer identity or account ownership, and avoid sending the input to third-party services. Evaluate idempotency/recovery handling before live payment.
 3. Test unsigned x402 discovery and invalid input, facilitator compatibility, controlled payment/replay behavior using mocks or explicitly authorized test environments, privacy redaction, and production rollout. No additional Durable Object namespaces or infrastructure cost without a decision.
 4. Release only after authorization; add OpenAPI, catalog, x402 manifests and discovery tool metadata with truthful scope, then differentiate real independent purchases, successful settlements and repeat usage from search calls or synthetic probes.
+
+### HTTP integration and privacy
+
+- HTTPS POST /validate-iban, Content-Type application/json, exact one-field JSON body (512-byte limit). GET and unsigned empty POST are discovery only. Repeated keys, extra properties and URL query strings are rejected. Only submit an IBAN in the body, not in discovery/MCP queries, URLs, payment payloads, headers or logs. Use synthetic data when testing.
+- x402 V2 exact EIP-3009 USDC on Base (10000 base units = 0.01 USDC), existing PayAI path. No new key/account required for a standard signed client. Unsupported countries/malformed requests and unavailable verification are not charged. Both conclusive positive and negative verdicts are paid. Verification precedes settlement; payment proof and settlement receipt are separated from the account data.
+- The service computes structural checks in memory. Application responses, operational logs, sale alerts and external payment requests do not include the submitted IBAN. Payment metadata is projected onto standard EIP-3009 fields and server-owned terms; the response receipt is allowlisted. No external IBAN lookup, bank API or account identity check. Cache-Control: private, no-store. Worker invocation logging remains disabled; custom logs use closed diagnostic codes. Do not send sensitive input outside the specified body; upstream infrastructure and callers have their own security responsibilities.
+- Existing journal SQL stores a keyed HMAC-SHA-256 of the operation/input, a bounded verdict (including country/expected length when available), cryptocurrency payer/nonce and settlement evidence. A random 256-bit key is stored inside the same private Durable Object trust boundary. No raw IBAN or public unkeyed account fingerprint is stored. Full compromise of the journal including its key may allow input guessing; access to the private journal must remain restricted. Never delete or rotate the commitment key independently of its rows. Missing key with existing IBAN rows fails closed. Existing financial journal retention is unchanged; the keyed commitment is pseudonymous, not anonymous.
+- For confidential recovery, use a private random 32-byte lowercase hex Idempotency-Key, never derived from the IBAN; repeat identical request data and key after uncertain settlement, not another payment. Standard signed-only replay is supported; protect your signed payment payload, as replay requires matching input and proof. No replay issues a second settlement. There is no guarantee of payee identity, account existence or permission to execute a transfer.
+- Qualification: node --test guards/iban/iban-x402.test.mjs tests the real Worker and journal with in-memory SQLite and synthetic mocked network, including redaction, HMAC, restart, duplicate/invalid/unsupported input and failure/replay. No real payment performed. Production unsigned qualification: node guards/experimental/qualify-public-release.mjs --live.
+- Protocol specification: https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_evm.md

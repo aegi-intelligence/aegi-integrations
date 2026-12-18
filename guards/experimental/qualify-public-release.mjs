@@ -1,12 +1,12 @@
 // Verify public discovery + unsigned purchase challenges only. NEVER sign/pay.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { pilotOffers } from "./public-pilot.mjs";
+import { pilotOffers, IBAN_PATH } from "./public-pilot.mjs";
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 const live=process.argv.includes("--live");
 const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_ENABLE_MCP_X402:"1",
   AEGI_PROD_RECIPIENT:"0x"+"1".repeat(40),
-  AEGI_ENABLE_TRANSPORT_GUARD_PILOT:"1",AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT:"1"};
+  AEGI_ENABLE_TRANSPORT_GUARD_PILOT:"1",AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT:"1",AEGI_ENABLE_IBAN_INTEGRITY_PILOT:"1"};
 let worker;
 if(!live){
   registerHooks({resolve(specifier,context,nextResolve){
@@ -39,7 +39,12 @@ async function probe(){
     assert.ok(manifest.resources.some(r=>r.url===o.url));
     assert.ok(legacy.resources.includes(o.url));assert.ok(guide.includes(o.url));
     assert.ok(catalog.services.some(r=>r.endpoint===o.url));
-    assert.ok(discovered.offers.some(r=>r.url===o.url));assert.equal(discovered.payment_authorized,false);
+    if(o.path===IBAN_PATH){
+      const ibanDiscovery=await call("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream"},
+         body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"get_iban_integrity_offer",arguments:{}}})});
+      const data=(await ibanDiscovery.json()).result.structuredContent;
+      assert.ok(data.offers.some(r=>r.url===o.url));assert.equal(data.payment_authorized,false);
+    }else{assert.ok(discovered.offers.some(r=>r.url===o.url));assert.equal(discovered.payment_authorized,false);}
     const request=o.input_example;
     const r=await call(o.path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(request)});
     assert.equal(r.status,402);assert.equal(r.headers.get("PAYMENT-RESPONSE"),null);

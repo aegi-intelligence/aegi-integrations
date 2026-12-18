@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { pilotEnabled,pilotOffer,pilotOffers,pilotPaths,pilotInput,evaluatePilot } from "./guards/experimental/public-pilot.mjs";
+import { pilotEnabled,pilotOffer,pilotOffers,pilotPaths,pilotInput,evaluatePilot,IBAN_PATH } from "./guards/experimental/public-pilot.mjs";
 import { GUARD_PATH, GUARD_URL, GUARD_MCP_RESOURCE, GUARD_DESCRIPTION, guardEnabled, guardInput, evaluateHostedGuard } from "./guards/hosted-guard.mjs";
 
 const testPayment = {
@@ -80,17 +80,28 @@ function pilotChallenge(payment,path,discoveryOnly=false) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
 }
 async function readPilotInput(request,path,allowDiscovery=false){
+  const iban=path===IBAN_PATH;
+  if(iban&&new URL(request.url).search)return {error:"URL query parameters not accepted",status:400};
   const reader=request.body?.getReader();
   if(!reader)return allowDiscovery?{discovery:true}:{error:"JSON body required",status:400};
   let raw="",size=0;const decoder=new TextDecoder("utf-8",{fatal:true});
   try{
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
-      if(size>4096){await reader.cancel();return {error:"Body too large",status:413};}raw+=decoder.decode(value,{stream:true});}
+      if(size>(iban?512:4096)){await reader.cancel();return {error:"Body too large",status:413};}raw+=decoder.decode(value,{stream:true});}
     raw+=decoder.decode();
     if(allowDiscovery&&size===0)return {discovery:true};
+    if(iban&&!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type")??""))return {error:"JSON Content-Type required",status:415};
     const body=JSON.parse(raw);
     if(allowDiscovery&&body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===0)return {discovery:true};
-    return pilotInput(path,body)?{body}:{error:"Invalid pilot input",status:400};
+    // Exactly one literal key, one JSON string, no duplicate keys or extra metadata.
+    if(iban&&!/^\s*\{\s*"iban"\s*:\s*"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"\s*\}\s*$/.test(raw))
+      return {error:"Invalid IBAN request",status:400};
+    if(!pilotInput(path,body))return {error:"Invalid pilot input",status:400};
+    if(iban){
+      const {validateIBANRequest}=await import("./guards/iban/iban-integrity.mjs");
+      if(validateIBANRequest(body).status==="INDETERMINATE")return {error:"Unsupported IBAN country",status:422};
+    }
+    return {body};
   }catch{return {error:"Invalid JSON",status:400};}
   finally{reader.releaseLock();}
 }
@@ -441,6 +452,7 @@ async function verifyTransferInner(request, env) {
   // GET is discovery only: never forward credentials or execute a paid operation.
   const resourceUrl=cdpPreviewResource(payment,request,env);
   if (direct && request.method === "GET") return directChallenge(payment,true,resourceUrl);
+  if(path===IBAN_PATH&&new URL(request.url).search)return reply(400,{error:"URL query parameters not accepted",payment_authorized:false});
   if (pilot && request.method === "GET") return pilotChallenge(payment,path,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
@@ -501,6 +513,24 @@ export class AegiPaymentJournal extends DurableObject {
     )`);
     // Additive migration: preserve every existing authorization, verdict and receipt.
     if(!this.sql.exec("PRAGMA table_info(calls)").toArray().some(c=>c.name==="facilitator_provider"))this.sql.exec("ALTER TABLE calls ADD COLUMN facilitator_provider TEXT NOT NULL DEFAULT 'existing'");
+  }
+
+  // Private keyed commitment, never an externally computable IBAN fingerprint.
+  // The key stays in this DO's storage trust boundary. Existing rows cannot be
+  // recovered if the key is lost; never silently rotate or regenerate it then.
+  async ibanCommitment(id,body,existing) {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS iban_commitment_key (singleton INTEGER PRIMARY KEY CHECK(singleton=1), secret TEXT NOT NULL)");
+    let row=this.sql.exec("SELECT secret FROM iban_commitment_key WHERE singleton=1").toArray()[0];
+    if(!row){
+      if(existing||this.sql.exec("SELECT id FROM calls WHERE input LIKE ? LIMIT 1",'["/validate-iban:v1","hmac_sha256:%').toArray().length)throw Error("iban_commitment_key_missing");
+      const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+      this.sql.exec("INSERT OR IGNORE INTO iban_commitment_key (singleton,secret) VALUES (1,?)",secret);
+      row=this.sql.exec("SELECT secret FROM iban_commitment_key WHERE singleton=1").one();
+    }
+    if(!/^[a-f0-9]{64}$/.test(row.secret))throw Error("iban_commitment_key_invalid");
+    const key=await crypto.subtle.importKey("raw",Uint8Array.from(row.secret.match(/../g),b=>parseInt(b,16)),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(JSON.stringify(["aegi-iban-input-v1",id,body.iban])));
+    return JSON.stringify([IBAN_PATH+":v1","hmac_sha256:"+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("")]);
   }
 
   async recover(row) {
@@ -604,8 +634,13 @@ export class AegiPaymentJournal extends DurableObject {
       (byte) => byte.toString(16).padStart(2, "0")).join("");
     const input = direct || guard || pilot ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
     // Preserve legacy rows and shared authorization uniqueness. Never persist raw JSON records.
-    const serialized = direct || guard || pilot ? JSON.stringify([pilot?path+":v1":guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
+    const iban=path===IBAN_PATH;
+    let serialized = iban?null:direct || guard || pilot ? JSON.stringify([pilot?path+":v1":guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
+    if(iban&&previous){
+      if(!previous.input.startsWith('["/validate-iban:v1","hmac_sha256:'))return reply(409,{error:"Request key already used"});
+      serialized=await this.ibanCommitment(id,body,true);
+    }
     if (previous) {
       if (previous.input !== serialized) { audit(request, "payment_conflict", { reason: "retry_input_mismatch" }); return reply(409, { error: "Request key already used" }); }
       const settlement = previous.settlement ?? await this.recover(previous);
@@ -636,6 +671,17 @@ export class AegiPaymentJournal extends DurableObject {
         audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
         return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
       }
+    }
+    if(iban){
+      // Forward only the standard EIP-3009 authorization, bounded signature and
+      // server-owned resource / payment terms. Never forward arbitrary metadata.
+      const sig=proof.payload.signature;
+      if(typeof sig!=="string"||!/^0x(?:[a-fA-F0-9]{2}){65,2048}$/.test(sig)||
+         ![authorization.validAfter,authorization.validBefore].every(v=>typeof v==="string"&&/^[0-9]{1,20}$/.test(v)))
+        return challenge();
+      proof={x402Version:2,resource:{url:pilotOffer(path).url,description:pilotOffer(path).description,mimeType:"application/json"},
+        accepted:requirements,payload:{signature:sig,authorization:{from:authorization.from,to:authorization.to,value:authorization.value,
+          validAfter:authorization.validAfter,validBefore:authorization.validBefore,nonce:authorization.nonce}}};
     }
     if(guard&&proof.resource!=null&&![guardResource(this.payment,request),GUARD_MCP_RESOURCE].includes(proof.resource.url)){audit(request,"payment_verification_failed",{reason:"guard_resource_mismatch"});return challenge();}
     // Guard pilot checks are evaluated before any settlement; invalid or stale
@@ -689,6 +735,7 @@ export class AegiPaymentJournal extends DurableObject {
       if(!["PASS","FAIL"].includes(fresh.status))return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});
       result={...fresh,evaluated_at_ms:checkedAtMs};
     }
+    if(iban)serialized=await this.ibanCommitment(id,body,false);
     // No await between this cap check and the synchronous unique reservation.
     // Concurrent requests cannot exceed the operator's cap.
     if(provider==="cdp"&&cdpCapReached())return reply(503,{status:"indeterminate",reason:"cdp_pilot_cap_reached",settlement_started:false});
@@ -709,7 +756,7 @@ export class AegiPaymentJournal extends DurableObject {
       return reply(409, { status: "settlement_pending_review" });
     }
     audit(request, "settlement_reported_success", { network, amount_base_units: requirements.amount, transaction: settled.transaction, facilitator_provider:provider });
-    const header = encode(settled);
+    const header = encode(iban?{success:true,network,payer:authorization.from.toLowerCase(),transaction:settled.transaction}:settled);
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
     await this.ctx.storage.sync();
     audit(request, "settlement_recorded", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
