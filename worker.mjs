@@ -3,7 +3,7 @@ import { beacon, BEACON_PATH, BEACON_URL } from "./payments-lab/beacon.mjs";
 import { workflowOffer, workflowCandidate } from "./payments-lab/workflow-commercial-discovery.mjs";
 import { stripeOffer, stripeCandidate } from "./payments-lab/stripe-b2b-discovery.mjs";
 import { GUARD_PATH, guardEnabled } from "./guards/hosted-guard.mjs";
-import { pilotPaths,pilotEnabled,pilotOffers,IBAN_PATH } from "./guards/experimental/public-pilot.mjs";
+import { pilotPaths,pilotEnabled,pilotOffers,IBAN_PATH,INVOICE_PATH } from "./guards/experimental/public-pilot.mjs";
 import { merchantOpenApi, merchantManifest, merchantGuide } from "./payments-lab/merchant-discovery.mjs";
 import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
@@ -32,7 +32,7 @@ const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow
 function publicDiscoveryCors(response){const headers=new Headers(response.headers);for(const [k,v] of Object.entries(publicCorsHeaders))headers.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 const describeServices=(env)=>[
  ...catalog.map(s=>({...s,search_tags:[...searchTags.json,...searchTags.apify],paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),...(merchantAvailable(env)?[{...cryptoService,search_tags:searchTags.transfer},{...directService,search_tags:searchTags.json}]:[]),...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
- id:"aegi-intelligence"+o.path,title:o.title,description:o.description,protocol:"x402",endpoint:o.url,direct_x402:o,search_tags:searchTags[o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement"]
+ id:"aegi-intelligence"+o.path,title:o.title,description:o.description,protocol:"x402",endpoint:o.url,direct_x402:o,search_tags:searchTags[o.path===INVOICE_PATH?"invoice":o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement"]
  })),{...stripeOffer,search_tags:searchTags.stripe},{...workflowOffer,search_tags:searchTags.local}
 ];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -91,15 +91,16 @@ async function mcp(req,env){
  if(version&&!supported.includes(version))return reply({jsonrpc:"2.0",id:q.id,error:{code:-32022,message:"Unsupported protocol version",data:{supported,requested:version}}},400);
  if(q.method==="server/discover"){conversion(req,"mcp_discover","success");return reply({jsonrpc:"2.0",id:q.id,result:{resultType:"complete",supportedVersions:supported,capabilities:{tools:{},resources:{},prompts:{}},_meta:{"io.modelcontextprotocol/serverInfo":serverInfo}}});}
  
- const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_aegi_beacon","get_transfer_verification","get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services","get_transport_settlement_offers","get_iban_integrity_offer",...paidToolNames].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";const paid=paidToolNames.includes(stage);const detail=data.structuredContent;const outcome=paid&&data.isError&&detail?.x402Version===2&&Array.isArray(detail.accepts)?(detail.error==="Payment required"?"payment_required":"payment_not_accepted"):data.isError?"error":"success";conversion(req,stage,outcome,undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{...data._meta,"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
+ const result=(data,errorCode)=>{const stage=q.method==="initialize"?"mcp_initialize":q.method==="tools/list"?"mcp_list":q.method==="tools/call"?(["get_aegi_beacon","get_transfer_verification","get_direct_validation","prepare_json_validation","get_paid_execution","discover_services","list_services","get_transport_settlement_offers","get_iban_integrity_offer","get_invoice_integrity_offer",...paidToolNames].includes(q.params?.name)?q.params.name:"other_tool"):"mcp_other";const paid=paidToolNames.includes(stage);const detail=data.structuredContent;const outcome=paid&&data.isError&&detail?.x402Version===2&&Array.isArray(detail.accepts)?(detail.error==="Payment required"?"payment_required":"payment_not_accepted"):data.isError?"error":"success";conversion(req,stage,outcome,undefined,errorCode);return reply({jsonrpc:"2.0",id:q.id,result:modern?{...data,resultType:"complete",_meta:{...data._meta,"io.modelcontextprotocol/serverInfo":serverInfo}}:data});};
  if(q.method==="initialize")return result({protocolVersion:["2025-03-26","2025-06-18","2025-11-25"].includes(q.params?.protocolVersion)?q.params.protocolVersion:"2025-11-25",capabilities:{tools:{},resources:{},prompts:{}},serverInfo:{name:"aegi-discovery",version:"0.4.8"}});
  if(q.method==="ping")return result({});
  if(q.method==="tools/list"){
- const pilotTools=pilotOffers.some(o=>o.path!==IBAN_PATH&&pilotEnabled(env,o.path))?[{name:"get_transport_settlement_offers",
+ const pilotTools=pilotOffers.some(o=>o.path!==IBAN_PATH&&o.path!==INVOICE_PATH&&pilotEnabled(env,o.path))?[{name:"get_transport_settlement_offers",
  description:"Free discovery of advisory Transport Guard and/or Base USDC Settlement Evidence x402 HTTP pilots, with live availability, schemas and limits. Does not authorize payment.",
  inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}}]:[];
  const ibanTools=pilotEnabled(env,IBAN_PATH)?[{name:"get_iban_integrity_offer",description:"Free discovery of private IBAN structure verification via x402 HTTP. Never send IBANs to MCP discovery.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}}]:[];
- return result({tools:[...mcpTools,...pilotTools,...ibanTools,...(nativePaid?paidToolDefinitions(directValidation,transferVerification,env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1",guardEnabled(env)):[])]});
+ const invoiceTools=pilotEnabled(env,INVOICE_PATH)?[{name:"get_invoice_integrity_offer",description:"Free discovery of Invoice Integrity via x402 HTTP. Never send raw invoice or IBAN data to MCP discovery.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false}}]:[];
+ return result({tools:[...mcpTools,...pilotTools,...ibanTools,...invoiceTools,...(nativePaid?paidToolDefinitions(directValidation,transferVerification,env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1",guardEnabled(env)):[])]});
  }
  if(q.method==="resources/list")return result({resources:[]});
  if(q.method==="resources/templates/list")return result({resourceTemplates:[]});
@@ -110,8 +111,9 @@ async function mcp(req,env){
  const name=q.params?.name;
  if(name==="get_aegi_beacon"){const data=beacon(env);return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(nativePaid&&paidToolNames.includes(name))return result(await paidToolCall({req,env,name,args:q.params?.arguments,meta,verifyTransfer,validateJson}));
- if(name==="get_transport_settlement_offers"||name==="get_iban_integrity_offer"){
-  const data={offers:pilotOffers.filter(o=>(name==="get_iban_integrity_offer"?o.path===IBAN_PATH:o.path!==IBAN_PATH)&&pilotEnabled(env,o.path)),payment_authorized:false,execution_authorized:false};
+ if(name==="get_transport_settlement_offers"||name==="get_iban_integrity_offer"||name==="get_invoice_integrity_offer"){
+  if(name==="get_invoice_integrity_offer"&&Object.keys(q.params?.arguments??{}).length)return err(-32602,"Discovery takes no invoice data");
+  const data={offers:pilotOffers.filter(o=>(name==="get_invoice_integrity_offer"?o.path===INVOICE_PATH:name==="get_iban_integrity_offer"?o.path===IBAN_PATH:o.path!==IBAN_PATH&&o.path!==INVOICE_PATH)&&pilotEnabled(env,o.path)),payment_authorized:false,execution_authorized:false};
   return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
  }
  if(name==="get_transfer_verification")return result({content:[{type:"text",text:JSON.stringify(transferVerification)}]});
@@ -184,7 +186,7 @@ const networkTerms = ["optimism","base","solana","polygon","arbitrum","ethereum"
 
 function recordDiscoveryDemand(terms, results, route, req, intent) {
  const needs=Object.entries(demandTerms).filter(([,words])=>words.some(word=>terms.has(word))).map(([need])=>need);
- for(const [key,flag] of [["iban_integrity",intent?.iban],["transport_guard",intent?.transport],["settlement_evidence",intent?.settlement],["invoice_integrity",intent?.uncoveredInvoice],["duplicate_payment",intent?.uncoveredDuplicatePayment],["account_ownership",intent?.uncoveredOwner]])if(flag&&!needs.includes(key))needs.push(key);
+ for(const [key,flag] of [["iban_integrity",intent?.iban],["transport_guard",intent?.transport],["settlement_evidence",intent?.settlement],["invoice_integrity",intent?.invoice||intent?.uncoveredInvoice],["duplicate_payment",intent?.uncoveredDuplicatePayment],["account_ownership",intent?.uncoveredOwner]])if(flag&&!needs.includes(key))needs.push(key);
  const networks=networkTerms.filter(network=>terms.has(network));
  const transfer=needs.includes("transfer_verification");
  const mentionsOtherNetwork=transfer&&networks.some(network=>network!=="optimism");
@@ -252,8 +254,8 @@ async function handle(req,env={}){
    add({id:cryptoService.id,protocol:"x402",endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification},"transfer",0.94);
  if(count===1&&allowed("x402")&&affordable(0.01)){
    for(const o of pilotOffers.filter(o=>pilotEnabled(env,o.path))){
-     const kind=o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement";
-     if(intent[kind])add({id:"aegi-intelligence"+o.path,protocol:"x402",endpoint:o.url,estimated_minimum_usd:0.01,direct_x402:o},kind,0.94);
+     const kind=o.path===INVOICE_PATH?"invoice":o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement";
+     if(intent[kind])add({id:"aegi-intelligence"+o.path,protocol:"x402",endpoint:o.url,estimated_minimum_usd:0.01,direct_x402:o},kind,kind==="invoice"?0.95:0.94);
    }
  }
  // The existing alternatives remain available, with their own price, protocol,
@@ -288,4 +290,5 @@ export default {async fetch(req,env){
  method:["GET","POST"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return publicDiscoveryPaths.has(path)?publicDiscoveryCors(response):response;
 }};
+
 

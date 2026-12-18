@@ -52,7 +52,7 @@ jobs:
           async function probe(){
             const base=await endpoint();
             const call=(path,options={})=>fetch(base+path,{...options,redirect:'error',headers:{'User-Agent':'AEGI-controlled-beacon-release/1.0',...options.headers},signal:AbortSignal.timeout(10000)});
-            const r=await call('/.well-known/aegi-beacon.json');assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'*');const b=await r.json();assert.equal(b.id,'urn:aegi:beacon:commercial:1');assert.equal(b.payment_authorized,false);assert.equal(b.relay.automatic_forwarding,false);assert.equal(b.offers.length,production?2:0);
+            const r=await call('/.well-known/aegi-beacon.json');assert.equal(r.status,200);assert.equal(r.headers.get('access-control-allow-origin'),'*');const b=await r.json();assert.equal(b.id,'urn:aegi:beacon:commercial:1');assert.equal(b.payment_authorized,false);assert.equal(b.relay.automatic_forwarding,false);assert.equal(b.offers.length,production?3:0);if(production)assert.ok(b.offers.some(o=>o.id==='validate-invoice'));
             for(const path of ['/','/llms.txt','/.well-known/agent-card.json']){const res=await call(path);assert.equal(res.status,200);assert.match(await res.text(),/aegi-beacon.json/);}
             const m=await call('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_aegi_beacon',arguments:{}}})});assert.equal(m.status,200);assert.deepEqual((await m.json()).result.structuredContent,b);
             if(production){for(const o of b.offers){assert.equal(o.price.amount,'0.01');assert.equal(o.merchant_account_required,false);const u=new URL(o.url);assert.equal(u.origin,origin);const c=await call(u.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o.input_example)});assert.equal(c.status,402);assert.equal(c.headers.get('payment-response'),null);const terms=JSON.parse(Buffer.from(c.headers.get('payment-required'),'base64'));assert.ok(terms.accepts.some(a=>a.amount==='10000'&&a.network==='eip155:8453'));}}
@@ -60,3 +60,4 @@ jobs:
           }
           for(let i=0;;i++){try{await probe();break;}catch(e){if(i>=9)throw e;console.log('Awaiting qualification:',e.message);await new Promise(r=>setTimeout(r,15000));}}
           JS
+

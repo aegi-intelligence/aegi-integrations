@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { pilotEnabled,pilotOffer,pilotOffers,pilotPaths,pilotInput,evaluatePilot,IBAN_PATH } from "./guards/experimental/public-pilot.mjs";
+import { pilotEnabled,pilotOffer,pilotOffers,pilotPaths,pilotInput,evaluatePilot,IBAN_PATH,INVOICE_PATH,canonicalInvoiceInput,hasDuplicateJsonKeys,invoiceInputLimit,evaluateInvoiceIntegrity } from "./guards/experimental/public-pilot.mjs";
 import { GUARD_PATH, GUARD_URL, GUARD_MCP_RESOURCE, GUARD_DESCRIPTION, guardEnabled, guardInput, evaluateHostedGuard } from "./guards/hosted-guard.mjs";
 
 const testPayment = {
@@ -66,10 +66,10 @@ function guardChallenge(payment,request) {
   const details={x402Version:2,error:"Payment required",resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
-function pilotChallenge(payment,path,discoveryOnly=false) {
+function pilotChallenge(payment,path,discoveryOnly=false,previewUrl=null) {
   const o=pilotOffer(path);
   const details={x402Version:2,error:discoveryOnly?"Discovery only: submit valid input before signing":"Payment required",
-    resource:{url:o.url,description:o.description,mimeType:"application/json"},
+    resource:{url:previewUrl??o.url,description:previewUrl?"PREVIEW ONLY: synthetic unsigned invoice preflight; do not sign or pay.":o.description,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],
     extensions:{bazaar:{info:{input:{type:"http",method:"POST",bodyType:"json",body:o.input_example},
       output:{type:"json",example:o.output_example}},
@@ -80,23 +80,25 @@ function pilotChallenge(payment,path,discoveryOnly=false) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details),...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{})});
 }
 async function readPilotInput(request,path,allowDiscovery=false){
-  const iban=path===IBAN_PATH;
-  if(iban&&new URL(request.url).search)return {error:"URL query parameters not accepted",status:400};
+  const iban=path===IBAN_PATH,invoice=path===INVOICE_PATH;
+  if((iban||invoice)&&new URL(request.url).search)return {error:"URL query parameters not accepted",status:400};
   const reader=request.body?.getReader();
   if(!reader)return allowDiscovery?{discovery:true}:{error:"JSON body required",status:400};
   let raw="",size=0;const decoder=new TextDecoder("utf-8",{fatal:true});
   try{
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
-      if(size>(iban?512:4096)){await reader.cancel();return {error:"Body too large",status:413};}raw+=decoder.decode(value,{stream:true});}
+      if(size>(iban?512:invoice?invoiceInputLimit:4096)){await reader.cancel();return {error:"Body too large",status:413};}raw+=decoder.decode(value,{stream:true});}
     raw+=decoder.decode();
     if(allowDiscovery&&size===0)return {discovery:true};
-    if(iban&&!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type")??""))return {error:"JSON Content-Type required",status:415};
+    if((iban||invoice)&&!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type")??""))return {error:"JSON Content-Type required",status:415};
     const body=JSON.parse(raw);
+    if(invoice&&hasDuplicateJsonKeys(raw))return {error:"Duplicate JSON property",status:400};
     if(allowDiscovery&&body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===0)return {discovery:true};
     // Exactly one literal key, one JSON string, no duplicate keys or extra metadata.
     if(iban&&!/^\s*\{\s*"iban"\s*:\s*"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"\s*\}\s*$/.test(raw))
       return {error:"Invalid IBAN request",status:400};
     if(!pilotInput(path,body))return {error:"Invalid pilot input",status:400};
+    if(invoice&&evaluateInvoiceIntegrity(body).status==="INDETERMINATE")return {error:"Unsupported invoice IBAN country",status:422};
     if(iban){
       const {validateIBANRequest}=await import("./guards/iban/iban-integrity.mjs");
       if(validateIBANRequest(body).status==="INDETERMINATE")return {error:"Unsupported IBAN country",status:422};
@@ -460,6 +462,16 @@ async function verifyTransferInner(request, env) {
   const direct = path === directPath;
   const guard = path === GUARD_PATH;
   const pilot = pilotPaths.includes(path);
+  const u=new URL(request.url);
+  if(path===INVOICE_PATH&&env.AEGI_ENABLE_INVOICE_PREVIEW_PROBE==="1"&&env.AEGI_ENABLE_MAINNET_SETTLEMENT==="0"&&u.protocol==="https:"&&!u.port&&/^[a-z0-9-]+-aegi-integrations\.malglaivecyril\.workers\.dev$/.test(u.hostname)){
+    if(u.search)return reply(400,{error:"URL query parameters not accepted",payment_authorized:false});
+    if(request.headers.has("PAYMENT-SIGNATURE")||request.headers.has("Idempotency-Key"))return reply(403,{error:"Unsigned preview only; do not sign or pay",payment_authorized:false});
+    if(!["GET","POST"].includes(request.method))return reply(405,{error:"POST required"},{Allow:"GET, POST, OPTIONS"});
+    const payment=selectPayment(env);
+    if(payment.network!=="eip155:84532"||!address.test(payment.payTo??"")||/^0x0{40}$/i.test(payment.payTo))return reply(503,{error:"Preview unavailable"});
+    if(request.method==="POST"){const parsed=await readPilotInput(request,path,true);if(parsed.error)return reply(parsed.status,{error:parsed.error,payment_authorized:false});}
+    return pilotChallenge(payment,path,true,u.origin+path);
+  }
   if(pilot&&!pilotEnabled(env,path)&&!(request.method==="POST"&&(request.headers.has("PAYMENT-SIGNATURE")||/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key")??""))))return reply(404,{error:"unknown route"});
   if(guard&&!guardEnabled(env))return reply(404,{error:"unknown route"});
   const publicDiscovery=direct||path==="/verify-transfer";
@@ -472,7 +484,7 @@ async function verifyTransferInner(request, env) {
   // GET and HEAD are discovery only: never forward credentials or execute a paid operation.
   const resourceUrl=cdpPreviewResource(payment,request,env);
   if (publicDiscovery&&["GET","HEAD"].includes(request.method)) return direct?directChallenge(payment,true,resourceUrl):paymentChallenge(payment,resourceUrl,true);
-  if(path===IBAN_PATH&&new URL(request.url).search)return reply(400,{error:"URL query parameters not accepted",payment_authorized:false});
+  if((path===IBAN_PATH||path===INVOICE_PATH)&&new URL(request.url).search)return reply(400,{error:"URL query parameters not accepted",payment_authorized:false});
   if (pilot && request.method === "GET") return pilotChallenge(payment,path,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
@@ -557,6 +569,21 @@ export class AegiPaymentJournal extends DurableObject {
     const key=await crypto.subtle.importKey("raw",Uint8Array.from(row.secret.match(/../g),b=>parseInt(b,16)),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
     const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(JSON.stringify(["aegi-iban-input-v1",id,body.iban])));
     return JSON.stringify([IBAN_PATH+":v1","hmac_sha256:"+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("")]);
+  }
+
+  async invoiceCommitment(id,body,existing) {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS invoice_commitment_key (singleton INTEGER PRIMARY KEY CHECK(singleton=1), secret TEXT NOT NULL)");
+    let row=this.sql.exec("SELECT secret FROM invoice_commitment_key WHERE singleton=1").toArray()[0];
+    if(!row){
+      if(existing||this.sql.exec("SELECT id FROM calls WHERE input LIKE ? LIMIT 1",'["/validate-invoice:v1","hmac_sha256:%').toArray().length)throw Error("invoice_commitment_key_missing");
+      const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+      this.sql.exec("INSERT OR IGNORE INTO invoice_commitment_key (singleton,secret) VALUES (1,?)",secret);
+      row=this.sql.exec("SELECT secret FROM invoice_commitment_key WHERE singleton=1").one();
+    }
+    if(!/^[a-f0-9]{64}$/.test(row.secret))throw Error("invoice_commitment_key_invalid");
+    const key=await crypto.subtle.importKey("raw",Uint8Array.from(row.secret.match(/../g),b=>parseInt(b,16)),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const mac=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(JSON.stringify(["aegi-invoice-input-v1",id,canonicalInvoiceInput(body)])));
+    return JSON.stringify([INVOICE_PATH+":v1","hmac_sha256:"+Array.from(new Uint8Array(mac),b=>b.toString(16).padStart(2,"0")).join("")]);
   }
 
   async recover(row) {
@@ -661,11 +688,15 @@ export class AegiPaymentJournal extends DurableObject {
     const input = direct || guard || pilot ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
     // Preserve legacy rows and shared authorization uniqueness. Never persist raw JSON records.
     const previous = this.sql.exec("SELECT * FROM calls WHERE id = ?", id).toArray()[0];
-    const iban=path===IBAN_PATH;
-    let serialized = iban?null:direct || guard || pilot ? JSON.stringify([pilot?path+":v1":guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
+    const iban=path===IBAN_PATH,invoice=path===INVOICE_PATH,privateInput=iban||invoice;
+    let serialized = privateInput?null:direct || guard || pilot ? JSON.stringify([pilot?path+":v1":guard?"guard-check-v1":"validate-json-v1",await digestText(id+":"+JSON.stringify(body))]) : JSON.stringify(input);
     if(iban&&previous){
       if(!previous.input.startsWith('["/validate-iban:v1","hmac_sha256:'))return reply(409,{error:"Request key already used"});
       serialized=await this.ibanCommitment(id,body,true);
+    }
+    if(invoice&&previous){
+      if(!previous.input.startsWith('["/validate-invoice:v1","hmac_sha256:'))return reply(409,{error:"Request key already used"});
+      serialized=await this.invoiceCommitment(id,body,true);
     }
     if (previous) {
       if (previous.input !== serialized) { audit(request, "payment_conflict", { reason: "retry_input_mismatch" }); return reply(409, { error: "Request key already used" }); }
@@ -698,7 +729,7 @@ export class AegiPaymentJournal extends DurableObject {
         return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
       }
     }
-    if(iban){
+    if(privateInput){
       // Forward only the standard EIP-3009 authorization, bounded signature and
       // server-owned resource / payment terms. Never forward arbitrary metadata.
       const sig=proof.payload.signature;
@@ -762,6 +793,7 @@ export class AegiPaymentJournal extends DurableObject {
       result={...fresh,evaluated_at_ms:checkedAtMs};
     }
     if(iban)serialized=await this.ibanCommitment(id,body,false);
+    if(invoice)serialized=await this.invoiceCommitment(id,body,false);
     // No await between this cap check and the synchronous unique reservation.
     // Concurrent requests cannot exceed the operator's cap.
     if(provider==="cdp"&&cdpCapReached())return reply(503,{status:"indeterminate",reason:"cdp_pilot_cap_reached",settlement_started:false});
@@ -782,7 +814,7 @@ export class AegiPaymentJournal extends DurableObject {
       return reply(409, { status: "settlement_pending_review" });
     }
     audit(request, "settlement_reported_success", { network, amount_base_units: requirements.amount, transaction: settled.transaction, facilitator_provider:provider });
-    const header = encode(iban?{success:true,network,payer:authorization.from.toLowerCase(),transaction:settled.transaction}:settled);
+    const header = encode(privateInput?{success:true,network,payer:authorization.from.toLowerCase(),transaction:settled.transaction}:settled);
     this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ?", header, id);
     await this.ctx.storage.sync();
     audit(request, "settlement_recorded", { network, amount_base_units: requirements.amount, transaction: settled.transaction });
@@ -796,4 +828,5 @@ export class AegiPaymentJournal extends DurableObject {
     return reply(200, { ...result, verification_id: id }, { "PAYMENT-RESPONSE": header });
   }
 }
+
 

@@ -3,7 +3,7 @@
 Deterministic pre-payment consistency check. Compares a caller-supplied invoice,
 an independently approved full purchase order, a proposed full payment, and a
 caller-supplied snapshot of previously paid invoice keys. No external API,
-banking access, logging, billing, or storage. This core is not an HTTP endpoint.
+banking access, logging, billing, or storage. The staged x402 HTTP pilot is `/validate-invoice`; public availability is controlled by `AEGI_ENABLE_INVOICE_INTEGRITY_PILOT` with separate unsigned-only testnet preview probe.
 
 ## Contract
 
@@ -34,17 +34,17 @@ banking access, logging, billing, or storage. This core is not an HTTP endpoint.
 wrong currency/beneficiary/order, altered digest, malformed and unsupported IBAN,
 duplicate snapshot and strict input. No real buyer data or money.
 
-## Release gates — before any paid route
+## Release gates and qualification
 
 1. Strict bounded HTTP input, no raw invoice/IBAN/identifiers in URL, logs,
    payment facilitator, response, or persistent journal. Use a domain-separated
    keyed commitment for recovery; retain existing records and authorization keys.
-2. Synthetic end-to-end x402 V2 challenge, sandbox/preview settlement and replay
-   with same proof and private recovery key; malformed/indeterminate input not
-   charged; conclusive PASS/FAIL only. Reuse qualified journal/provider/cap.
-3. Independent enable flag default off; explicit activation after qualification.
+2. Synthetic end-to-end x402 V2 challenge, SQLite journal with simulated facilitator settlement and recovery/replay, and exact-head unsigned-only testnet preview. Preview rejects signing and never reaches the journal. Malformed/indeterminate input not charged; conclusive PASS/FAIL only. Reuse existing journal/provider/cap. No actual settlement is established by these checks.
+3. Independent runtime flag; absence or preview flag off disables new settlements. Production configuration is staged for explicit pilot activation only after CI and exact-head preview qualification.
 4. Add `/validate-invoice` to OpenAPI, catalog, MCP free discovery, intent ranking,
    machine manifest and BEACON only when route available. Proposed 0.01 USDC on
    Base, subject to qualified configuration. No claims of bank/account ownership.
 5. Exact preview and release CI; then external discovery qualification and real
    independent purchase observation. No internal paid test without authorization.
+
+`node --test guards/invoice/invoice-x402.test.mjs` verifies payment projection, strict body, private HMAC, conclusive PASS/FAIL, replay, disabled recovery, missing secret and uncertain settlement. Synthetic transport only; no payment signed.

@@ -1,12 +1,12 @@
 // Verify public discovery + unsigned purchase challenges only. NEVER sign/pay.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { pilotOffers, IBAN_PATH } from "./public-pilot.mjs";
+import { pilotOffers, IBAN_PATH, INVOICE_PATH } from "./public-pilot.mjs";
 const origin="https://aegi-integrations.malglaivecyril.workers.dev";
 const live=process.argv.includes("--live");
 const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_ENABLE_MCP_X402:"1",
   AEGI_PROD_RECIPIENT:"0x"+"1".repeat(40),
-  AEGI_ENABLE_TRANSPORT_GUARD_PILOT:"1",AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT:"1",AEGI_ENABLE_IBAN_INTEGRITY_PILOT:"1"};
+  AEGI_ENABLE_TRANSPORT_GUARD_PILOT:"1",AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT:"1",AEGI_ENABLE_IBAN_INTEGRITY_PILOT:"1",AEGI_ENABLE_INVOICE_INTEGRITY_PILOT:"1"};
 let worker;
 if(!live){
   registerHooks({resolve(specifier,context,nextResolve){
@@ -41,11 +41,12 @@ async function probe(){
     assert.ok(manifest.resources.some(r=>r.url===o.url));
     assert.ok(legacy.resources.includes(o.url));assert.ok(guide.includes(o.url));
     assert.ok(catalog.services.some(r=>r.endpoint===o.url));
-    if(o.path===IBAN_PATH){
-      assert.equal(doc.paths[o.path].post.operationId,"validateIbanIntegrity");
+    if([IBAN_PATH,INVOICE_PATH].includes(o.path)){
+      const invoice=o.path===INVOICE_PATH;
+      assert.equal(doc.paths[o.path].post.operationId,invoice?"validateInvoiceIntegrity":"validateIbanIntegrity");
       for(const status of ["413","415","422"])assert.ok(doc.paths[o.path].post.responses[status]);
       const ibanDiscovery=await call("/mcp",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json, text/event-stream"},
-         body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"get_iban_integrity_offer",arguments:{}}})});
+         body:JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call",params:{name:invoice?"get_invoice_integrity_offer":"get_iban_integrity_offer",arguments:{}}})});
       const data=(await ibanDiscovery.json()).result.structuredContent;
       assert.ok(data.offers.some(r=>r.url===o.url));assert.equal(data.payment_authorized,false);
     }else{assert.ok(discovered.offers.some(r=>r.url===o.url));assert.equal(discovered.payment_authorized,false);}
@@ -60,7 +61,10 @@ async function probe(){
     assert.equal(invalid.status,400);assert.equal(invalid.headers.get("PAYMENT-REQUIRED"),null);
     console.log("QUALIFIED UNSIGNED",o.path,"0.01 USDC Base, no payment signed or executed");
   }
+  const b=await (await call("/.well-known/aegi-beacon.json")).json();assert.ok(b.offers.some(x=>x.id==="validate-invoice"));
+  const match=await (await call("/match",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({query:"verify invoice before payment",protocols:["x402"]})})).json();assert.equal(match.match.id,"aegi-intelligence/validate-invoice");assert.equal(match.match.payment_authorized,false);
 }
 if(live){
   for(let n=0;;n++){try{await probe();break;}catch(e){if(n>=9)throw e;console.log("Awaiting exact published pilot contracts:",e.message);await new Promise(r=>setTimeout(r,15000));}}
 }else await probe();
+

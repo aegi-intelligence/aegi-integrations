@@ -23,4 +23,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test guards/invoice/invoice-integrity.test.mjs
+      - run: node --test guards/invoice/invoice-integrity.test.mjs guards/invoice/invoice-x402.test.mjs

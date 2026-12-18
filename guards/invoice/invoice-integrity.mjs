@@ -42,7 +42,7 @@ export function evaluateInvoiceIntegrity(b){
  check(!h.some(k=>k.beneficiaryId===i.beneficiaryId&&k.invoiceId===i.invoiceId),'invoice_already_in_supplied_paid_history');
  const ibanStatuses=[i.iban,o.approvedIban,p.iban].map(x=>validateIBAN(x).status);
  if(ibanStatuses.includes('INVALID_STRUCTURE'))issues.push('invalid_iban_structure');
- if(issues.length)return result('FAIL',issues);
  if(ibanStatuses.includes('INDETERMINATE'))return result('INDETERMINATE',['unsupported_iban_country']);
+ if(issues.length)return result('FAIL',issues);
  return result('PASS',[]);
 }

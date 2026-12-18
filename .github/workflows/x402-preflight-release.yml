@@ -82,7 +82,16 @@ jobs:
             const transferInput=production?api.paths['/verify-transfer'].post.requestBody.content['application/json'].example:{transaction:'0x'+'1'.repeat(64),recipient:'0x'+'2'.repeat(40),amount:'1000000'};
             const transfer=await post('/verify-transfer',JSON.stringify(transferInput));
             assert.equal(transfer.status,402);assert.equal(transfer.headers.get('payment-response'),null);
+            const invoiceDiscovery=await call('/validate-invoice');assert.equal(invoiceDiscovery.status,402);assert.equal(invoiceDiscovery.headers.get('aegi-discovery-only'),'true');
+            const invoiceTerms=JSON.parse(atob(invoiceDiscovery.headers.get('payment-required')));
+            assert.equal(invoiceTerms.resource.url,base+'/validate-invoice');assert.ok(invoiceTerms.accepts.some(a=>a.amount===(production?'10000':'1000')&&a.network===(production?'eip155:8453':'eip155:84532')));
+            const invoice=invoiceTerms.extensions.bazaar.info.input.body;
+            const invoiceValid=await post('/validate-invoice',JSON.stringify(invoice));assert.equal(invoiceValid.status,402);assert.equal(invoiceValid.headers.get('payment-response'),null);assert.equal(invoiceValid.headers.get('aegi-discovery-only'),production?null:'true');
+            const invoiceBad=await post('/validate-invoice','{"bad":true}');assert.equal(invoiceBad.status,400);assert.equal(invoiceBad.headers.get('payment-required'),null);
+            if(production)assert.deepEqual(api.paths['/validate-invoice'].post.requestBody.content['application/json'].example,invoice);else assert.equal(api.paths['/validate-invoice'],undefined);
+            console.log('INVOICE PREFLIGHT QUALIFIED',production?'production':'exact unsigned-only preview',base,'zero payments');
             console.log('PREFLIGHT QUALIFIED',production?'production':'exact preview',base,'discovery preserved, invalid input rejected, valid terms verified, zero signed payments');
           }
           for(let i=0;;i++){try{await probe();break;}catch(e){if(i>=9)throw e;console.log('Awaiting qualification:',e.message);await new Promise(r=>setTimeout(r,15000));}}
           JS
+
