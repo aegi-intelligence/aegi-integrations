@@ -1,3 +1,4 @@
+import { discoveryTerms, discoveryIntents, rankMatched, searchTags, RANKING_VERSION } from "./payments-lab/discovery-intents.mjs";
 import { beacon, BEACON_PATH, BEACON_URL } from "./payments-lab/beacon.mjs";
 import { workflowOffer, workflowCandidate } from "./payments-lab/workflow-commercial-discovery.mjs";
 import { stripeOffer, stripeCandidate } from "./payments-lab/stripe-b2b-discovery.mjs";
@@ -30,12 +31,12 @@ const publicDiscoveryPaths=new Set([BEACON_PATH,"/","/health","/catalog","/disco
 const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Accept","Access-Control-Max-Age":"600"};
 function publicDiscoveryCors(response){const headers=new Headers(response.headers);for(const [k,v] of Object.entries(publicCorsHeaders))headers.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 const describeServices=(env)=>[
- ...catalog.map(s=>({...s,paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),cryptoService,...(merchantAvailable(env)?[directService]:[]),...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
- id:"aegi-intelligence"+o.path,title:o.title,description:o.description,protocol:"x402",endpoint:o.url,direct_x402:o
- })),stripeOffer,workflowOffer
+ ...catalog.map(s=>({...s,search_tags:[...searchTags.json,...searchTags.apify],paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),...(merchantAvailable(env)?[{...cryptoService,search_tags:searchTags.transfer},{...directService,search_tags:searchTags.json}]:[]),...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
+ id:"aegi-intelligence"+o.path,title:o.title,description:o.description,protocol:"x402",endpoint:o.url,direct_x402:o,search_tags:searchTags[o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement"]
+ })),{...stripeOffer,search_tags:searchTags.stripe},{...workflowOffer,search_tags:searchTags.local}
 ];
 const reply=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const tokens=s=>new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[]);
+const tokens=discoveryTerms;
 const openapi={"openapi":"3.1.0","info":{"title":"AEGI Discovery","version":"0.3.1","description":"Experimental read-only capability matching. Catalog contains curated validation and software offers. No execution, identity verification or payments."},"servers":[{"url":"https://aegi-integrations.malglaivecyril.workers.dev"}],"paths":{"/health":{"get":{"operationId":"health","responses":{"200":{"description":"Service status"}}}},"/catalog":{"get":{"operationId":"catalog","responses":{"200":{"description":"Curated services"}}}},"/discover":{"post":{"operationId":"discover","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","maxLength":1024},"records":{"type":"integer","minimum":1,"maximum":100000000},"max_cost_usd":{"type":"number","minimum":0},"protocols":{"type":"array","items":{"type":"string"}}}},"example":{"query":"JSON validation","records":1000,"max_cost_usd":2}}}},"responses":{"200":{"description":"Candidate results; unverified, no execution authorization"},"400":{"description":"Invalid request"},"413":{"description":"Body too large"}}}},"/match":{"post":{"operationId":"match","requestBody":{"required":true,"content":{"application/json":{"schema":{"type":"object","required":["query"],"properties":{"query":{"type":"string","maxLength":1024},"records":{"type":"integer","minimum":1,"maximum":100000000},"max_cost_usd":{"type":"number","minimum":0},"protocols":{"type":"array","items":{"type":"string"}}}},"example":{"query":"JSON validation","records":1000,"max_cost_usd":2}}}},"responses":{"200":{"description":"Candidate results; unverified, no execution authorization"},"400":{"description":"Invalid request"},"413":{"description":"Body too large"}}}}}};
 openapi.info.description="AEGI discovery for direct JSON integrity checks and finalized Optimism USDC transfers. Discovery does not authorize execution or payment.";
 openapi.paths["/validate-json"]={post:{operationId:"validateJsonDirect",description:directValidation.description,requestBody:{required:true,content:{"application/json":{schema:directValidation.input_schema,example:directValidation.input_example}}},responses:{"200":{description:"Paid integrity verdict; PAYMENT-RESPONSE contains settlement receipt."},"402":{description:"x402 payment required; PAYMENT-REQUIRED contains payment terms."},"400":{description:"Invalid validation batch"},"409":{description:"Conflicting request or settlement pending review"},"413":{description:"Body too large"},"503":{description:"Service or settlement unavailable"}}}};
@@ -166,7 +167,7 @@ async function mcp(req,env){
  }
  if(name==="get_paid_execution"){const data=purchaseInstructions(env);return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});}
  if(name==="list_services")return result({content:[{type:"text",text:JSON.stringify({services:describeServices(env)})}]});
- if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json","User-Agent":req.headers.get("User-Agent")||""}}));return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
+ if(name==="discover_services"){const response=await handle(new Request(new URL("/discover",req.url),{method:"POST",body:JSON.stringify(q.params?.arguments??{}),headers:{"Content-Type":"application/json","User-Agent":req.headers.get("User-Agent")||""}}),env);return result({content:[{type:"text",text:JSON.stringify(await response.json())}],isError:!response.ok});}
  return err(-32602,"Unknown tool");
  }
  return err(-32601,"Method not found");
@@ -174,11 +175,16 @@ async function mcp(req,env){
 const demandTerms = {
  transfer_verification:["transfer","transfert","refund","remboursement","reconciliation","rapprochement"],
  json_integrity:["json","schema","duplicate","doublon","integrity"],
+ iban_integrity:["iban","rib","bban","mod97"],
+ transport_guard:["snapshot","stale","obsolete","revision","concurrency"],
+ settlement_evidence:["settlement","reglement","nonce","authorizationused"],
+ invoice_integrity:["invoice","facture","rechnung","factura","fattura","fatura"],
 };
 const networkTerms = ["optimism","base","solana","polygon","arbitrum","ethereum","avalanche","linea"];
 
-function recordDiscoveryDemand(terms, results, route, req) {
+function recordDiscoveryDemand(terms, results, route, req, intent) {
  const needs=Object.entries(demandTerms).filter(([,words])=>words.some(word=>terms.has(word))).map(([need])=>need);
+ for(const [key,flag] of [["iban_integrity",intent?.iban],["transport_guard",intent?.transport],["settlement_evidence",intent?.settlement],["invoice_integrity",intent?.uncoveredInvoice],["duplicate_payment",intent?.uncoveredDuplicatePayment],["account_ownership",intent?.uncoveredOwner]])if(flag&&!needs.includes(key))needs.push(key);
  const networks=networkTerms.filter(network=>terms.has(network));
  const transfer=needs.includes("transfer_verification");
  const mentionsOtherNetwork=transfer&&networks.some(network=>network!=="optimism");
@@ -226,22 +232,45 @@ async function handle(req,env={}){
  if(!Number.isSafeInteger(count)||count<1||count>100000000)throw Error();
  if(budget!==undefined&&(typeof budget!=="number"||!Number.isFinite(budget)||budget<0))throw Error();
  if(n.protocols!==undefined&&(!Array.isArray(n.protocols)||n.protocols.some(p=>typeof p!=="string")))throw Error();
- const results=catalog.flatMap(s=>{if(n.protocols?.length&&!n.protocols.includes(s.protocol))return [];const words=tokens(s.title+" "+s.description+" "+s.keywords);const matched=[...terms].filter(t=>words.has(t));if(!matched.length)return [];const cost=(count*1000+50)/1000000;if(budget!==undefined&&cost>budget)return [];return [{id:s.id,score:matched.length/terms.size,matched_terms:matched,protocol:s.protocol,endpoint:s.endpoint,estimated_minimum_usd:cost,paid_execution:paidExecution,direct_x402:merchantAvailable(env)&&count<=10&&(budget===undefined||budget>=0.01)?directValidation:null,verified:false,execution_authorized:false}];}).concat(merchantAvailable(env)&&(!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)&&count<=10?(()=>{
- const words=tokens(directService.title+" "+directService.keywords);const matched=[...terms].filter(t=>words.has(t));
- return matched.length?[{id:directService.id,score:matched.length/terms.size,matched_terms:matched,protocol:"x402",endpoint:directService.endpoint,estimated_minimum_usd:0.01,direct_x402:directValidation,verified:false,execution_authorized:false}]:[];
-})():[]).concat((!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)?(()=>{
- const words=tokens(cryptoService.title+" "+cryptoService.description+" "+cryptoService.keywords);
- const matched=[...terms].filter(t=>words.has(t));
- const hasCryptoIntent=["optimism","usdc","crypto","blockchain","refund","remboursement","transfert","transfer"].some(t=>terms.has(t));
- return matched.length&&hasCryptoIntent?[{id:cryptoService.id,score:matched.length/terms.size,matched_terms:matched,protocol:cryptoService.protocol,endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification,verified:false,execution_authorized:false}]:[];
-})():[]).concat(count===1&&(!n.protocols?.length||n.protocols.includes("x402"))&&(budget===undefined||budget>=0.01)?pilotOffers.filter(o=>pilotEnabled(env,o.path)).flatMap(o=>{
- const words=tokens(o.title+" "+o.description),matched=[...terms].filter(t=>words.has(t));
- const relevant=o.path==="/transport-guard"?["transport","obsolete","stale","revision","version","concurrency","crm"]:o.path===IBAN_PATH?["iban","rib","bban","checksum"]:["settlement","receipt","nonce","usdc","base","reconciliation"];
- return matched.length&&relevant.some(t=>terms.has(t))?[{id:"aegi-intelligence"+o.path,score:matched.length/terms.size,matched_terms:matched,protocol:"x402",endpoint:o.url,estimated_minimum_usd:0.01,direct_x402:o,verified:false,execution_authorized:false}]:[];
- }):[]).concat(stripeCandidate(terms,count,budget,n.protocols),workflowCandidate(terms,budget,n.protocols)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+ const intent=discoveryIntents(terms);
+ const affordable=price=>budget===undefined||budget>=price;
+ const allowed=protocol=>!n.protocols?.length||n.protocols.includes(protocol);
+ const ready=merchantAvailable(env), results=[];
+ const add=(service,kind,tier)=>results.push({...service,...rankMatched(terms,kind,tier),verified:false,execution_authorized:false,payment_authorized:false});
+ // A candidate requires a supported intent, not just common words such as
+ // "validation" or "payment". A specific disabled/over-budget route never
+ // silently falls back to an unrelated service.
+ if(intent.json){
+   const cost=(count*1000+50)/1000000;
+   if(allowed("mcp")&&affordable(cost))for(const s of catalog)
+     add({id:s.id,protocol:s.protocol,endpoint:s.endpoint,estimated_minimum_usd:cost,paid_execution:paidExecution,
+       direct_x402:ready&&count<=10&&affordable(0.01)?directValidation:null},"json",intent.explicitApify?0.93:0.72);
+   if(ready&&allowed("x402")&&affordable(0.01)&&count<=10)
+     add({id:directService.id,protocol:"x402",endpoint:directService.endpoint,estimated_minimum_usd:0.01,direct_x402:directValidation},"json",0.85);
+ }
+ if(ready&&intent.transfer&&allowed("x402")&&affordable(0.01)&&count===1)
+   add({id:cryptoService.id,protocol:"x402",endpoint:cryptoService.endpoint,estimated_minimum_usd:0.01,direct_x402:transferVerification},"transfer",0.94);
+ if(count===1&&allowed("x402")&&affordable(0.01)){
+   for(const o of pilotOffers.filter(o=>pilotEnabled(env,o.path))){
+     const kind=o.path===IBAN_PATH?"iban":o.path==="/transport-guard"?"transport":"settlement";
+     if(intent[kind])add({id:"aegi-intelligence"+o.path,protocol:"x402",endpoint:o.url,estimated_minimum_usd:0.01,direct_x402:o},kind,0.94);
+   }
+ }
+ // The existing alternatives remain available, with their own price, protocol,
+ // and billing constraints. Explicit software or fiat intent wins over generic JSON.
+ if(allowed("https")&&affordable(0.01)&&count<=10&&(intent.json||intent.explicitStripe)){
+   const alternative=stripeCandidate(terms,count,budget,n.protocols)[0];
+   if(alternative||intent.explicitStripe&&terms.has("stripe")&&terms.has("b2b"))
+     add(alternative??{...stripeOffer,estimated_minimum_usd:0.01},"stripe",intent.explicitStripe?0.93:0.62);
+ }
+ if(allowed("https")&&affordable(49)&&(intent.json||intent.explicitLocal)){
+   const alternative=workflowCandidate(terms,budget,n.protocols)[0];
+   if(alternative)add(alternative,"local",intent.explicitLocal?0.93:0.58);
+ }
+ results.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
  conversion(req,path==="/match"?"match":"discover",results.length?"candidate_found":"no_candidate");
- recordDiscoveryDemand(terms,results,path,req);
- return reply(path==="/match"?{match:results[0]??null}:{candidates:results});
+ recordDiscoveryDemand(terms,results,path,req,intent);
+ return reply(path==="/match"?{match:results[0]??null,ranking_version:RANKING_VERSION}:{candidates:results,ranking_version:RANKING_VERSION});
  }catch{return reply({error:"invalid request"},400);}
 }
 export default {async fetch(req,env){

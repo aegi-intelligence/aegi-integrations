@@ -3,13 +3,21 @@ on:
   pull_request:
     paths:
       - 'worker.mjs'
+      - 'payments-lab/discovery-*.mjs'
       - 'payments-lab/**'
       - 'broadcast/commercial-offers.json'
+      - '.github/workflows/commercial-discovery.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'worker.mjs'
+      - 'payments-lab/discovery-*.mjs'
       - '.github/workflows/commercial-discovery.yml'
 permissions:
   contents: read
 jobs:
   commercial-discovery:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,4 +32,16 @@ jobs:
             return nextResolve(specifier,context);
           }
           LOADER
-          node --experimental-loader /tmp/aegi-loader.mjs --test payments-lab/workflow-commercial-discovery.test.mjs tests/merchant-discovery.test.mjs
+          node --experimental-loader /tmp/aegi-loader.mjs --test payments-lab/workflow-commercial-discovery.test.mjs tests/merchant-discovery.test.mjs payments-lab/discovery-ranking.test.mjs
+  unsigned-production-ranking:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node payments-lab/qualify-discovery-ranking.mjs
