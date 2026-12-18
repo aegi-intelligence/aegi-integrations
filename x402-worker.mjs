@@ -63,7 +63,7 @@ function guardChallenge(payment,request) {
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
 const directUrl = "https://aegi-integrations.malglaivecyril.workers.dev" + directPath;
-const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
+const directDescription = "Deterministic JSON batch integrity check: 1–10 objects, 1–20 required top-level fields, missing/null/blank fields and duplicate nonempty string or safe integer IDs. PASS/FAIL with zero-based record and field indexes. 0.01 USDC per batch on Base mainnet; max 4096 bytes; no Apify account. GET, HEAD and unsigned empty POST are discovery only. Submit a valid batch before signing. Retry with the same signed payment and JSON input or a private random Idempotency-Key.";
 const directSchema = {type:"object",additionalProperties:false,required:["records","requiredFields"],properties:{
   records:{type:"array",minItems:1,maxItems:10,items:{type:"object"}},
   requiredFields:{type:"array",minItems:1,maxItems:20,uniqueItems:true,items:{type:"string",minLength:1,maxLength:80}}
@@ -91,9 +91,9 @@ function directInputRejected(request,code,status=400) {
   audit(request,"payment_input_rejected",{reason:"invalid_json_validation_input",input_error:code});
   return reply(status,{error:"Invalid validation batch",input_error:code,schema:directSchema,
     example:directExample,payment_authorized:false,execution_authorized:false,
-    next_step:"Correct the POST input before requesting payment terms. For discovery only, use GET /validate-json."});
+    next_step:"Correct the POST input before requesting payment terms. For discovery only, use GET or HEAD /validate-json."});
 }
-async function readDirectInput(request,allowDiscovery=false) {
+async function readValidatedInput(request,allowDiscovery,validate) {
   const reader=request.body?.getReader();
   if(!reader)return allowDiscovery?{discovery:true}:{error:"json_body_required",status:400};
   const decoder=new TextDecoder();
@@ -112,9 +112,10 @@ async function readDirectInput(request,allowDiscovery=false) {
   let body;
   try {body=JSON.parse(raw);} catch {return {error:"invalid_json",status:400};}
   if(allowDiscovery&&body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===0)return {discovery:true};
-  const error=directInputError(body);
+  const error=validate(body);
   return error?{error,status:400}:{body};
 }
+const readDirectInput=(request,allowDiscovery=false)=>readValidatedInput(request,allowDiscovery,directInputError);
 export function validateJson(body) {
   if(directInputError(body))return null;
   const {records,requiredFields}=body;
@@ -186,10 +187,10 @@ export const transferVerification = {
   execution_authorized:false,
   next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
 };
-function paymentChallenge(payment,resourceUrl=transferVerification.url) {
+function paymentChallenge(payment,resourceUrl=transferVerification.url,discoveryOnly=false) {
   const {description, input_schema: bodySchema} = transferVerification;
   const details = {
-    x402Version: 2, error: "Payment required",
+    x402Version: 2, error: discoveryOnly?"Discovery only: submit a valid transfer input before authorizing payment.":"Payment required",
     resource: { url: resourceUrl,
       description, mimeType: "application/json", serviceName: "AEGI Intelligence",
       tags: transferVerification.tags },
@@ -212,7 +213,20 @@ function paymentChallenge(payment,resourceUrl=transferVerification.url) {
         }, required: ["input"] }
     } }
   };
-  return reply(402, details, { "PAYMENT-REQUIRED": encode(details) });
+  return reply(402, details, { "PAYMENT-REQUIRED": encode(details), ...(discoveryOnly?{"AEGI-Discovery-Only":"true"}:{}) });
+}
+function transferInputError(body) {
+  if (!body||typeof body!=="object"||Array.isArray(body)) return "expected_object";
+  if (typeof body.transaction!=="string"||!hash.test(body.transaction)) return "transaction_hash_required";
+  if (typeof body.recipient!=="string"||!address.test(body.recipient)) return "recipient_address_required";
+  if (typeof body.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(body.amount)) return "amount_base_units_required";
+  return null;
+}
+function transferInputRejected(request,code,status=400) {
+  audit(request,"payment_input_rejected",{reason:"invalid_transfer_input",input_error:code});
+  return reply(status,{error:"Invalid transfer verification input",input_error:code,schema:transferInputSchema,
+    example:transferVerification.input_example,payment_authorized:false,execution_authorized:false,
+    next_step:"Correct the POST input before authorizing payment. GET and HEAD are discovery only."});
 }
 
 // Never persist the facilitator message: it may contain a full signed authorization.
@@ -361,7 +375,7 @@ function withPaymentCors(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 function paymentPreflight(request) {
-  const methods = new URL(request.url).pathname === directPath ? "GET, POST, OPTIONS" : "POST, OPTIONS";
+  const methods = [directPath,"/verify-transfer"].includes(new URL(request.url).pathname) ? "GET, HEAD, POST, OPTIONS" : "POST, OPTIONS";
   return new Response(null, {status:204, headers:{
     ...paymentCors,
     "Access-Control-Allow-Methods": methods,
@@ -380,17 +394,21 @@ export async function verifyTransfer(request, env, internalAttemptId) {
   // Header presence is a diagnostic only, never proof or authorization.
   const legacy = Boolean(tracked.headers.get("X-PAYMENT"));
   const protocol_hint = signed && legacy ? "both" : signed ? "v2_header" : legacy ? "legacy_header" : "none";
-  audit(tracked, "payment_request_received", { signed, protocol_hint, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
+  const http_method=["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(tracked.method)?tracked.method:"other";
+  const signals={signed,protocol_hint,http_method};
+  audit(tracked, "payment_request_received", { ...signals, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
   try {
     const response = await verifyTransferInner(tracked, env);
-    if (response.status === 402) audit(tracked, "payment_challenge_issued", { signed, discovery_only: response.headers.get("AEGI-Discovery-Only")==="true" });
+    const discovery_only=response.headers.get("AEGI-Discovery-Only")==="true";
+    if (response.status === 402) audit(tracked, "payment_challenge_issued", { ...signals, discovery_only });
     if (response.status === 200 && response.headers.has("PAYMENT-RESPONSE"))
       audit(tracked, "paid_response_returned");
-    audit(tracked, "payment_request_finished", { status: response.status, signed });
-    return withPaymentCors(response);
+    audit(tracked, "payment_request_finished", { status: response.status, ...signals, discovery_only });
+    return withPaymentCors(tracked.method==="HEAD"?new Response(null,{status:response.status,headers:response.headers}):response);
   } catch {
     audit(tracked, "payment_request_failed", { reason: "worker_or_journal_unavailable" });
-    return withPaymentCors(reply(503, { status: "indeterminate", reason: "worker or journal unavailable" }));
+    const failure=reply(503, { status: "indeterminate", reason: "worker or journal unavailable" });
+    return withPaymentCors(tracked.method==="HEAD"?new Response(null,{status:failure.status,headers:failure.headers}):failure);
   }
 }
 async function verifyTransferInner(request, env) {
@@ -398,15 +416,16 @@ async function verifyTransferInner(request, env) {
   const direct = path === directPath;
   const guard = path === GUARD_PATH;
   if(guard&&!guardEnabled(env))return reply(404,{error:"unknown route"});
-  if (request.method !== "POST" && !(direct && request.method === "GET")) return reply(405, { error: "POST required" }, { Allow: direct ? "GET, POST" : "POST" });
+  const publicDiscovery=direct||path==="/verify-transfer";
+  if (request.method !== "POST" && !(publicDiscovery&&["GET","HEAD"].includes(request.method))) return reply(405, { error: "POST required" }, { Allow: publicDiscovery ? "GET, HEAD, POST, OPTIONS" : "POST, OPTIONS" });
   const payment = selectPayment(env);
   const { payTo, network } = payment;
   if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
     return reply(503, { error: "Payment recipient unavailable" });
   }
-  // GET is discovery only: never forward credentials or execute a paid operation.
+  // GET and HEAD are discovery only: never forward credentials or execute a paid operation.
   const resourceUrl=cdpPreviewResource(payment,request,env);
-  if (direct && request.method === "GET") return directChallenge(payment,true,resourceUrl);
+  if (publicDiscovery&&["GET","HEAD"].includes(request.method)) return direct?directChallenge(payment,true,resourceUrl):paymentChallenge(payment,resourceUrl,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
@@ -420,6 +439,12 @@ async function verifyTransferInner(request, env) {
       const parsed=await readDirectInput(request,true);
       if(parsed.discovery)return directChallenge(payment,true,resourceUrl);
       if(parsed.error)return directInputRejected(request,parsed.error,parsed.status);
+      audit(request,"payment_input_preflight_passed");
+    }else if(path==="/verify-transfer"){
+      if(request.headers.has("Idempotency-Key"))return transferInputRejected(request,"invalid_idempotency_key");
+      const parsed=await readValidatedInput(request,true,transferInputError);
+      if(parsed.discovery)return paymentChallenge(payment,resourceUrl,true);
+      if(parsed.error)return transferInputRejected(request,parsed.error,parsed.status);
       audit(request,"payment_input_preflight_passed");
     }
     return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment,resourceUrl);

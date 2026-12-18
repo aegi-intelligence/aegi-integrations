@@ -12,7 +12,7 @@ AEGI (Agentic Economy Gap Intelligence) provides automated validation tools desi
 
 ## Direct agent verification — x402 on Base
 
-Two live deterministic verification APIs, each priced at **0.01 USDC per call**. No Apify account is required for these direct APIs. Discovery is free; actual verification requires authorized payment.
+Two live deterministic verification APIs, each priced at **0.01 USDC per call**. No Apify account is required for these direct APIs. Discovery is free; actual verification requires authorized payment. GET and HEAD on either paid HTTP endpoint return discovery-only x402 terms (HEAD has no response body); submit a valid POST input before authorizing payment. Unsupported mutation methods remain rejected.
 
 | Service | When to use |
 | --- | --- |
