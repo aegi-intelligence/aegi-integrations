@@ -3,11 +3,13 @@ on:
   pull_request:
     paths:
       - x402-worker.mjs
+      - guards/invoice/invoice-offer.mjs
       - .github/workflows/x402-preflight-release.yml
   push:
     branches: [main]
     paths:
       - x402-worker.mjs
+      - guards/invoice/invoice-offer.mjs
       - .github/workflows/x402-preflight-release.yml
 permissions:
   contents: read
@@ -85,10 +87,19 @@ jobs:
             const invoiceDiscovery=await call('/validate-invoice');assert.equal(invoiceDiscovery.status,402);assert.equal(invoiceDiscovery.headers.get('aegi-discovery-only'),'true');
             const invoiceTerms=JSON.parse(atob(invoiceDiscovery.headers.get('payment-required')));
             assert.equal(invoiceTerms.resource.url,base+'/validate-invoice');assert.ok(invoiceTerms.accepts.some(a=>a.amount===(production?'10000':'1000')&&a.network===(production?'eip155:8453':'eip155:84532')));
+            assert.ok(invoiceTerms.resource.description.length<=500,'Bazaar resource description exceeds 500 characters');
             const invoice=invoiceTerms.extensions.bazaar.info.input.body;
             const invoiceValid=await post('/validate-invoice',JSON.stringify(invoice));assert.equal(invoiceValid.status,402);assert.equal(invoiceValid.headers.get('payment-response'),null);assert.equal(invoiceValid.headers.get('aegi-discovery-only'),production?null:'true');
             const invoiceBad=await post('/validate-invoice','{"bad":true}');assert.equal(invoiceBad.status,400);assert.equal(invoiceBad.headers.get('payment-required'),null);
             if(production)assert.deepEqual(api.paths['/validate-invoice'].post.requestBody.content['application/json'].example,invoice);else assert.equal(api.paths['/validate-invoice'],undefined);
+            if(production){
+              // Coinbase public validator performs unsigned preflight only. No wallet, secrets or payments.
+              const cdp=await fetch('https://api.cdp.coinbase.com/platform/v2/x402/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resource:base+'/validate-invoice',method:'POST'}),signal:AbortSignal.timeout(20000),redirect:'error'});
+              assert.equal(cdp.status,200,'Coinbase validator HTTP status');
+              const report=await cdp.json();
+              console.log('COINBASE INVOICE VALIDATOR',JSON.stringify({valid:report.valid,simulation:report.simulation?.outcome}));
+              assert.equal(report.valid,true,'Coinbase Invoice validation');assert.equal(report.simulation?.outcome,'accepted','Coinbase Invoice simulation');
+            }
             console.log('INVOICE PREFLIGHT QUALIFIED',production?'production':'exact unsigned-only preview',base,'zero payments');
             console.log('PREFLIGHT QUALIFIED',production?'production':'exact preview',base,'discovery preserved, invalid input rejected, valid terms verified, zero signed payments');
           }
