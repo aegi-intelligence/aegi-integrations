@@ -1,0 +1,47 @@
+name: Coinbase catalog qualification (no payments)
+on:
+  push:
+    paths: ['.github/workflows/coinbase-catalog-qualification.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-unsigned-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate only public x402 metadata via Coinbase
+        run: |
+          node --input-type=module <<'JS'
+          const base = 'https://aegi-integrations.malglaivecyril.workers.dev';
+          const validator = 'https://api.cdp.coinbase.com/platform/v2/x402/validate';
+          const paths = ['/validate-json','/verify-transfer','/transport-guard','/settlement-evidence','/validate-iban','/validate-invoice'];
+          const rows = [];
+          // Public validation API, no API credentials, wallet, signature, verify/settle or execution.
+          const catalog = await fetch(base+'/catalog',{redirect:'error',signal:AbortSignal.timeout(15000)});
+          if (!catalog.ok) throw Error('Public catalog HTTP '+catalog.status);
+          const services = (await catalog.json()).services;
+          for (const path of paths) {
+            const resource = base+path;
+            const offer = services.find(s=>s.protocol==='x402' && s.endpoint===resource);
+            if(!offer){rows.push({path,valid:false,error:'not advertised'});continue;}
+            try {
+              const res = await fetch(validator,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resource,method:'POST'}),redirect:'error',signal:AbortSignal.timeout(25000)});
+              if(!res.ok){rows.push({path,valid:false,http:res.status});continue;}
+              const report = await res.json();
+              const row={path,valid:report.valid===true,simulation:report.simulation?.outcome??null};
+              const status=report.indexed??report.isIndexed??report.bazaar?.indexed??report.discovery?.indexed??report.indexing?.indexed;
+              if(typeof status==='boolean')row.indexed=status;
+              rows.push(row);
+              console.log('COINBASE_CATALOG_RESULT '+JSON.stringify(row));
+              if(!row.valid||row.simulation!=='accepted')console.log('COINBASE_CATALOG_DIAGNOSTIC '+path+' '+JSON.stringify({preflight:report.preflight,simulation:report.simulation,bazaarExtension:report.bazaarExtension?.errors}).slice(0,8000));
+            }catch(e){rows.push({path,valid:false,error:e.name});}
+          }
+          console.log('COINBASE_CATALOG_SUMMARY '+JSON.stringify(rows));
+          const n=rows.filter(r=>r.valid&&r.simulation==='accepted').length;
+          console.log('QUALIFIED '+n+'/'+paths.length+'; zero signed payments');
+          if(n!==paths.length)process.exitCode=1;
+          JS
