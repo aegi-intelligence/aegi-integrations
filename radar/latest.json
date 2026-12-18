@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-17T18:56:38.466970+00:00",
+  "timestamp": "2026-12-18T07:16:41.514574+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 24,
+  "unique_signals": 27,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 13,
-      "last_7d": 12,
+      "sample_count_30d": 19,
+      "last_7d": 18,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 9,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,16 +34,16 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/OracleDesk/OracleDesk-Frontend/issues/509",
-        "https://github.com/eppu-peltonen/paja/issues/913",
-        "https://github.com/panyam/protokit/issues/37",
-        "https://github.com/ClickerMonkey/aeye/issues/201",
-        "https://github.com/AhmedShaef/agentic-incident-investigator/issues/5"
+        "https://github.com/maddevsio/i247/issues/1134",
+        "https://github.com/KINGMAKER-SYSTEMS/ocean/issues/1585",
+        "https://github.com/MrJackSpade/SuperMetroidDecomp/issues/8",
+        "https://github.com/clockgrove/pendulum/issues/1388",
+        "https://github.com/yesoreyeram/grafana-entire-app/issues/21"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 8,
-      "last_7d": 8,
+      "sample_count_30d": 6,
+      "last_7d": 6,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 1,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/avyd-c/avyd/issues/352",
-        "https://github.com/brianmayclone/anyos/issues/88",
-        "https://github.com/dyad-sh/dyad/issues/5192",
-        "https://github.com/yishaq-official/Dbu_connect/issues/51",
-        "https://github.com/yishaq-official/Dbu_connect/issues/49"
+        "https://github.com/Luminous-Dynamics/symtropy/issues/8237",
+        "https://github.com/wtasg/ui/issues/36",
+        "https://github.com/erga-sh/erga/issues/164",
+        "https://github.com/erga-sh/erga/issues/161",
+        "https://github.com/erga-sh/erga/issues/160"
       ]
     },
     "workflow_reliability": {
@@ -74,15 +74,15 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/piyush-mitsgwl/Scheme-Saathi/issues/71"
+        "https://github.com/lioramilbaum/software-factory/issues/46"
       ]
     },
     "service_discovery": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -90,9 +90,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/tonydev02/faylo/issues/51",
-        "https://github.com/manchoren/SuperHarry2/issues/303",
-        "https://github.com/manchoren/SuperHarry2/issues/302"
+        "https://github.com/higamigu/skm/issues/27",
+        "https://github.com/prashantrajm/Leadly/issues/40"
       ]
     }
   },
