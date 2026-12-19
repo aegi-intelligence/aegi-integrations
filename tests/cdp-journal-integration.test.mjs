@@ -83,7 +83,7 @@ test("real journal persists provider before settle, same proof recovers; alterna
   const first=await verifyTransfer(request(p),j.env);assert.equal(first.status,200);assert.ok(first.headers.get("PAYMENT-RESPONSE"));
   const replay=await verifyTransfer(request(p),j.env);assert.equal(replay.status,200);assert.equal((await replay.json()).recovered,true);
   const alt=await verifyTransfer(request(p,batch,"a".repeat(64)),j.env);assert.equal(alt.status,409);
-  assert.equal(settles,1);assert.equal(verifies,2);
+  assert.equal(settles,1);assert.equal(verifies,1);
  }finally{globalThis.fetch=old;j.db.close();}
 });
 test("uncertain CDP settlement is not retried on replay even after disabling CDP",async()=>{

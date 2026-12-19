@@ -61,14 +61,14 @@ function cdpPreviewResource(payment,request,env){
 function guardResource(payment,request) {
   return payment.network==="eip155:8453"?GUARD_URL:new URL(GUARD_PATH,request.url).href;
 }
-function guardChallenge(payment,request) {
+function guardChallenge(payment,request,error="Payment required") {
   const description=payment.network==="eip155:8453"?GUARD_DESCRIPTION:"TESTNET ONLY: synthetic advisory Guard check; 0.001 test USDC. No real USDC payment or execution authority.";
-  const details={x402Version:2,error:"Payment required",resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
+  const details={x402Version:2,error,resource:{url:guardResource(payment,request),description,mimeType:"application/json"},accepts:[paymentRequirements(payment)]};
   return reply(402,details,{"PAYMENT-REQUIRED":encode(details)});
 }
-function pilotChallenge(payment,path,discoveryOnly=false,previewUrl=null) {
+function pilotChallenge(payment,path,discoveryOnly=false,previewUrl=null,error="Payment required") {
   const o=pilotOffer(path);
-  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit valid input before signing":"Payment required",
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit valid input before signing":error,
     resource:{url:previewUrl??o.url,description:previewUrl?"PREVIEW ONLY: synthetic unsigned invoice preflight; do not sign or pay.":o.description,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],
     extensions:{bazaar:{info:{input:{type:"http",method:"POST",bodyType:"json",body:o.input_example},
@@ -184,8 +184,8 @@ async function digestText(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))),
     b=>b.toString(16).padStart(2,"0")).join("");
 }
-function directChallenge(payment,discoveryOnly=false,resourceUrl=directUrl) {
-  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":"Payment required",resource:{url:resourceUrl,description:directDescription,mimeType:"application/json"},
+function directChallenge(payment,discoveryOnly=false,resourceUrl=directUrl,error="Payment required") {
+  const details={x402Version:2,error:discoveryOnly?"Discovery only: submit a valid JSON batch before authorizing payment.":error,resource:{url:resourceUrl,description:directDescription,mimeType:"application/json"},
     accepts:[paymentRequirements(payment)],extensions:{bazaar:{
       info:{input:{type:"http",method:"POST",bodyType:"json",body:directExample},
         output:{type:"json",example:{status:"PASS",validator:"aegi-json-integrity-v1",records_checked:2,issue_count:0,issues:[],verification_id:"a".repeat(64)}}},
@@ -205,6 +205,12 @@ const hash = /^0x[0-9a-f]{64}$/i;
 const topic = (value) => "0x" + value.slice(2).padStart(64, "0");
 // ASCII-safe JSON preserves Unicode through standard Base64 and legacy atob/JSON.parse clients.
 const encode = (value) => btoa(JSON.stringify(value).replace(/[^\x00-\x7F]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
+// Strict UTF-8 base64 decode for incoming x402 headers (handles multi-byte UTF-8 without mojibake).
+function decodeBase64Json(value) {
+  const binary = atob(value);
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
 
 function reply(status, body, headers = {}) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
@@ -216,7 +222,7 @@ function paymentRequirements({ network, asset, amount, payTo, tokenName }) {
     extra: { name: tokenName, version: "2" } };
 }
 
-const transferInputSchema = {type:"object",properties:{
+const transferInputSchema = {type:"object",additionalProperties:false,properties:{
   transaction:{type:"string",pattern:"^0x[0-9a-fA-F]{64}$"},
   recipient:{type:"string",pattern:"^0x[0-9a-fA-F]{40}$"},
   amount:{type:"string",pattern:"^[1-9][0-9]{0,77}$",description:"Expected USDC amount in base units. 1000000 equals 1 USDC."}
@@ -232,10 +238,10 @@ export const transferVerification = {
   execution_authorized:false,
   next_step:"POST the JSON to obtain current terms in PAYMENT-REQUIRED. After explicit payment authorization, retry the same request with PAYMENT-SIGNATURE using an x402-capable HTTP client. Read PAYMENT-RESPONSE for the receipt. An optional private random 32-byte hexadecimal Idempotency-Key can be used for recovery."
 };
-function paymentChallenge(payment,resourceUrl=transferVerification.url,discoveryOnly=false) {
+function paymentChallenge(payment,resourceUrl=transferVerification.url,discoveryOnly=false,error="Payment required") {
   const {description, input_schema: bodySchema} = transferVerification;
   const details = {
-    x402Version: 2, error: discoveryOnly?"Discovery only: submit a valid transfer input before authorizing payment.":"Payment required",
+    x402Version: 2, error: discoveryOnly?"Discovery only: submit a valid transfer input before authorizing payment.":error,
     resource: { url: resourceUrl,
       description, mimeType: "application/json", serviceName: "AEGI Intelligence",
       tags: transferVerification.tags },
@@ -262,6 +268,7 @@ function paymentChallenge(payment,resourceUrl=transferVerification.url,discovery
 }
 function transferInputError(body) {
   if (!body||typeof body!=="object"||Array.isArray(body)) return "expected_object";
+  if (Object.keys(body).some(k=>!["transaction","recipient","amount"].includes(k))) return "unsupported_top_level_field";
   if (typeof body.transaction!=="string"||!hash.test(body.transaction)) return "transaction_hash_required";
   if (typeof body.recipient!=="string"||!address.test(body.recipient)) return "recipient_address_required";
   if (typeof body.amount!=="string"||! /^[1-9][0-9]{0,77}$/.test(body.amount)) return "amount_base_units_required";
@@ -276,24 +283,76 @@ function transferInputRejected(request,code,status=400) {
 
 // Never persist the facilitator message: it may contain a full signed authorization.
 export function safeFacilitatorReason(reason) {
-  const allowed = new Set(["invalid_exact_evm_insufficient_balance", "insufficient_funds", "invalid_signature", "invalid_payload", "invalid_x402_version", "invalid_exact_evm_signature", "invalid_exact_evm_nonce", "invalid_exact_evm_valid_before", "invalid_exact_evm_valid_after"]);
+  const allowed = new Set([
+    "invalid_exact_evm_insufficient_balance",
+    "insufficient_funds",
+    "invalid_signature",
+    "invalid_payload",
+    "invalid_x402_version",
+    "invalid_exact_evm_signature",
+    "invalid_exact_evm_nonce",
+    "invalid_exact_evm_valid_before",
+    "invalid_exact_evm_valid_after",
+    "invalid_exact_evm_payload_authorization_valid_after",
+    "invalid_exact_evm_payload_authorization_valid_before",
+    "invalid_exact_evm_payload_authorization_value_mismatch",
+    "invalid_exact_evm_payload_authorization_from_mismatch",
+    "invalid_exact_evm_payload_authorization_to_mismatch",
+    "invalid_exact_evm_payload_signature",
+    "invalid_exact_evm_payload_recipient_mismatch",
+    "invalid_exact_evm_payload",
+    "invalid_exact_evm_transaction_simulation_failed",
+    "invalid_network",
+    "invalid_payment_requirements",
+    "invalid_scheme",
+    "unsupported_scheme",
+    "invalid_transaction_state",
+    "unexpected_verify_error",
+  ]);
   return allowed.has(reason) ? reason : "unknown_or_unclassified";
 }
 
-async function post(url, body) {
+// Preserve explicit x402 rejection shapes on HTTP 200/400/402/422.
+// Rate limits (429), auth errors (401/403), outages (5xx), malformed or
+// contradictory responses always remain fail-closed (unavailable).
+// A non-2xx response can NEVER authorize settlement.
+async function verifyPayment(url, body) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(25000),
   });
+  let result;
+  try { result = await response.json(); }
+  catch {
+    const err = new Error(response.status === 429 ? "facilitator_rate_limited" : "facilitator_invalid_json");
+    err.httpStatus = response.status;
+    throw err;
+  }
+  if (response.ok && result?.isValid === true) return { isValid: true, http_status: response.status };
+  if ((response.ok || [400, 402, 422].includes(response.status)) && result?.isValid === false) {
+    return { isValid: false, http_status: response.status, invalidReason: safeFacilitatorReason(result.invalidReason) };
+  }
+  const err = new Error(response.status === 429 ? "facilitator_rate_limited" : "facilitator_unavailable");
+  err.httpStatus = response.status;
+  throw err;
+}
+
+async function post(url, body, timeoutMs = 25000) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   const result = await response.json();
   if (!response.ok) throw new Error("Upstream rejected the request");
   return result;
 }
 
-async function rpc(method, params, url = "https://mainnet.optimism.io") {
-  const { result, error } = await post(url, { jsonrpc: "2.0", id: 1, method, params });
+async function rpc(method, params, url = "https://mainnet.optimism.io", timeoutMs = 25000) {
+  const { result, error } = await post(url, { jsonrpc: "2.0", id: 1, method, params }, timeoutMs);
   if (error) throw new Error("OP Mainnet RPC failed");
   return result;
 }
@@ -353,9 +412,14 @@ async function verdictAt([transaction, recipient, amount], url, signal) {
   const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
   if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
   const matches = receipt.logs.filter((log) => !log.removed
-    && log.address.toLowerCase() === "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
-    && log.topics.length === 3 && log.topics[0] === transferTopic
-    && log.topics[2].toLowerCase() === topic(recipient) && BigInt(log.data) === BigInt(amount));
+    && typeof log.address === "string" && log.address.toLowerCase() === "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
+    && (!log.blockHash || log.blockHash.toLowerCase() === receipt.blockHash.toLowerCase())
+    && (!log.transactionHash || log.transactionHash.toLowerCase() === receipt.transactionHash.toLowerCase())
+    && Array.isArray(log.topics) && log.topics.length === 3
+    && typeof log.topics[0] === "string" && log.topics[0].toLowerCase() === transferTopic
+    && typeof log.topics[2] === "string" && log.topics[2].toLowerCase() === topic(recipient)
+    && typeof log.data === "string" && /^0x[0-9a-f]+$/i.test(log.data)
+    && BigInt(log.data) === BigInt(amount));
   if (matches.length > 1) return null;
   return matches.length === 1
     ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
@@ -421,7 +485,7 @@ function withPaymentCors(response) {
 }
 function paymentPreflight(request) {
   const path=new URL(request.url).pathname;
-  const methods = [directPath,"/verify-transfer"].includes(path) ? "GET, HEAD, POST, OPTIONS" : pilotPaths.includes(path) ? "GET, POST, OPTIONS" : "POST, OPTIONS";
+  const methods = [directPath,"/verify-transfer",...pilotPaths].includes(path) ? "GET, HEAD, POST, OPTIONS" : "POST, OPTIONS";
   return new Response(null, {status:204, headers:{
     ...paymentCors,
     "Access-Control-Allow-Methods": methods,
@@ -475,7 +539,7 @@ async function verifyTransferInner(request, env) {
   if(pilot&&!pilotEnabled(env,path)&&!(request.method==="POST"&&(request.headers.has("PAYMENT-SIGNATURE")||/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key")??""))))return reply(404,{error:"unknown route"});
   if(guard&&!guardEnabled(env))return reply(404,{error:"unknown route"});
   const publicDiscovery=direct||path==="/verify-transfer";
-  if (request.method !== "POST" && !(publicDiscovery&&["GET","HEAD"].includes(request.method)) && !(pilot&&request.method==="GET")) return reply(405, { error: "POST required" }, { Allow: publicDiscovery ? "GET, HEAD, POST, OPTIONS" : pilot ? "GET, POST, OPTIONS" : "POST, OPTIONS" });
+  if (request.method !== "POST" && !(publicDiscovery&&["GET","HEAD"].includes(request.method)) && !(pilot&&["GET","HEAD"].includes(request.method))) return reply(405, { error: "POST required" }, { Allow: (publicDiscovery||pilot) ? "GET, HEAD, POST, OPTIONS" : "POST, OPTIONS" });
   const payment = selectPayment(env);
   const { payTo, network } = payment;
   if (!address.test(payTo ?? "") || /^0x0{40}$/i.test(payTo)) {
@@ -485,10 +549,12 @@ async function verifyTransferInner(request, env) {
   const resourceUrl=cdpPreviewResource(payment,request,env);
   if (publicDiscovery&&["GET","HEAD"].includes(request.method)) return direct?directChallenge(payment,true,resourceUrl):paymentChallenge(payment,resourceUrl,true);
   if((path===IBAN_PATH||path===INVOICE_PATH)&&new URL(request.url).search)return reply(400,{error:"URL query parameters not accepted",payment_authorized:false});
-  if (pilot && request.method === "GET") return pilotChallenge(payment,path,true);
+  if (pilot && ["GET","HEAD"].includes(request.method)) return pilotChallenge(payment,path,true);
   // An unsigned discovery probe must not require private operation credentials.
   // Retain unsigned recovery of an existing operation with its private key.
   if (!request.headers.get("PAYMENT-SIGNATURE") && !/^[0-9a-f]{64}$/.test(request.headers.get("Idempotency-Key") ?? "")) {
+    const legacyV1=request.headers.has("X-PAYMENT");
+    const challengeErr=legacyV1?"Use x402 V2 PAYMENT-SIGNATURE":"Payment required";
     if(direct){
       if(request.headers.has("Idempotency-Key"))return directInputRejected(request,"invalid_idempotency_key");
       // This unsigned purchase request terminates here; no journal, payment
@@ -511,9 +577,9 @@ async function verifyTransferInner(request, env) {
       if(request.headers.has("Idempotency-Key"))return reply(400,{error:"Invalid idempotency key"});
       const parsed=await readPilotInput(request,path,true);
       if(parsed.error)return reply(parsed.status,{error:parsed.error,payment_authorized:false});
-      return pilotChallenge(payment,path,parsed.discovery===true);
+      return pilotChallenge(payment,path,parsed.discovery===true,null,challengeErr);
     }
-    return guard?guardChallenge(payment,request):direct?directChallenge(payment,false,resourceUrl):paymentChallenge(payment,resourceUrl);
+    return guard?guardChallenge(payment,request,challengeErr):direct?directChallenge(payment,false,resourceUrl,challengeErr):paymentChallenge(payment,resourceUrl,false,challengeErr);
   }
   return env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(request);
 }
@@ -589,27 +655,70 @@ export class AegiPaymentJournal extends DurableObject {
   async recover(row) {
     const { network, asset, rpc: paymentRpc, amount } = this.payment;
     const [payer, nonce] = row.authorization.split(":");
-    const finalBlock = await rpc("eth_getBlockByNumber", ["finalized", false], paymentRpc);
-    if (!finalBlock || BigInt(finalBlock.number) < BigInt(row.first_block)) return null;
-    const limit = BigInt(row.first_block) + 999n;
-    const toBlock = BigInt(finalBlock.number) <= limit ? finalBlock.number : "0x" + limit.toString(16);
-    const used = await rpc("eth_getLogs", [{
-      address: asset, fromBlock: row.first_block, toBlock,
-      topics: [authorizationTopic, topic(payer), nonce],
-    }], paymentRpc);
-    if (used.length !== 1 || used[0].removed) return null;
-    const receipt = await rpc("eth_getTransactionReceipt", [used[0].transactionHash], paymentRpc);
-    if (receipt?.status !== "0x1" || receipt.blockHash !== used[0].blockHash
-      || receipt.transactionHash !== used[0].transactionHash) return null;
-    const matches = receipt.logs.filter((log) => !log.removed && log.address.toLowerCase() === asset
-      && log.topics.length === 3 && log.topics[0] === transferTopic
-      && log.topics[1].toLowerCase() === topic(payer)
-      && log.topics[2].toLowerCase() === topic(row.pay_to) && BigInt(log.data) === BigInt(amount));
-    if (matches.length !== 1) return null;
-    const header = encode({ success: true, network, payer, transaction: receipt.transactionHash });
-    this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ? AND settlement IS NULL", header, row.id);
-    await this.ctx.storage.sync();
-    return this.sql.exec("SELECT settlement FROM calls WHERE id = ?", row.id).one().settlement;
+    const rpcSources = network === "eip155:8453"
+      ? [paymentRpc, "https://mainnet.base.org"]
+      : [paymentRpc];
+    const startBlock = BigInt(row.first_block);
+    const deadlineMs = Date.now() + 20000;
+    const rpcCall = (method, params, source) => {
+      const remaining = deadlineMs - Date.now();
+      if (remaining <= 0) throw Error("recover_deadline_exceeded");
+      return rpc(method, params, source, Math.min(6000, remaining));
+    };
+    // Scan up to 3 bounded windows of 1,000 blocks (~100 min on Base 2s blocks)
+    // with read-only RPC failover and a 6s/request, 20s total deadline so
+    // transient 429/5xx or hanging RPCs never exceed edge/client timeouts.
+    for (const sourceRpc of rpcSources) {
+      if (Date.now() >= deadlineMs) break;
+      let finalBlock;
+      try { finalBlock = await rpcCall("eth_getBlockByNumber", ["finalized", false], sourceRpc); }
+      catch { continue; }
+      if (!finalBlock || !/^0x[0-9a-f]+$/i.test(finalBlock.number ?? "")) continue;
+      const finalizedNum = BigInt(finalBlock.number);
+      if (finalizedNum < startBlock) return null;
+      let used = null;
+      for (let w = 0; w < 3; w++) {
+        const fromNum = startBlock + BigInt(w) * 1000n;
+        if (fromNum > finalizedNum) break;
+        const limit = fromNum + 999n;
+        const toBlock = finalizedNum <= limit ? finalBlock.number : "0x" + limit.toString(16);
+        try {
+          const logs = await rpcCall("eth_getLogs", [{
+            address: asset, fromBlock: "0x" + fromNum.toString(16), toBlock,
+            topics: [authorizationTopic, topic(payer), nonce],
+          }], sourceRpc);
+          if (Array.isArray(logs) && logs.length > 0) { used = logs; break; }
+        } catch { used = undefined; break; }
+      }
+      if (used === undefined) continue;
+      if (!used || used.length !== 1 || used[0].removed) return null;
+      let receipt, canonical;
+      try {
+        receipt = await rpcCall("eth_getTransactionReceipt", [used[0].transactionHash], sourceRpc);
+        if (!receipt?.blockNumber || !/^0x[0-9a-f]+$/i.test(receipt.blockNumber)) return null;
+        canonical = await rpcCall("eth_getBlockByNumber", [receipt.blockNumber, false], sourceRpc);
+      } catch { continue; }
+      if (receipt?.status !== "0x1"
+        || typeof receipt.blockHash !== "string" || typeof used[0].blockHash !== "string"
+        || receipt.blockHash.toLowerCase() !== used[0].blockHash.toLowerCase()
+        || typeof canonical?.hash !== "string" || canonical.hash.toLowerCase() !== receipt.blockHash.toLowerCase()
+        || typeof receipt.transactionHash !== "string" || typeof used[0].transactionHash !== "string"
+        || receipt.transactionHash.toLowerCase() !== used[0].transactionHash.toLowerCase()) return null;
+      const matches = receipt.logs.filter((log) => !log.removed
+        && typeof log.address === "string" && log.address.toLowerCase() === asset
+        && Array.isArray(log.topics) && log.topics.length === 3
+        && typeof log.topics[0] === "string" && log.topics[0].toLowerCase() === transferTopic
+        && typeof log.topics[1] === "string" && log.topics[1].toLowerCase() === topic(payer)
+        && typeof log.topics[2] === "string" && log.topics[2].toLowerCase() === topic(row.pay_to)
+        && typeof log.data === "string" && /^0x[0-9a-f]+$/i.test(log.data)
+        && BigInt(log.data) === BigInt(amount));
+      if (matches.length !== 1) return null;
+      const header = encode({ success: true, network, payer, transaction: receipt.transactionHash });
+      this.sql.exec("UPDATE calls SET settlement = ? WHERE id = ? AND settlement IS NULL", header, row.id);
+      await this.ctx.storage.sync();
+      return this.sql.exec("SELECT settlement FROM calls WHERE id = ?", row.id).one().settlement;
+    }
+    return null;
   }
 
   async fetch(request) {
@@ -635,7 +744,7 @@ export class AegiPaymentJournal extends DurableObject {
     const pilotDisabled=pilot&&!pilotEnabled(this.guardEnv,path);
     if(guard&&!guardEnabled(this.guardEnv))return reply(404,{error:"unknown route"});
     const resourceUrl=cdpPreviewResource(this.payment,request,this.guardEnv);
-    const challenge = () => pilot?pilotChallenge(this.payment,path):guard?guardChallenge(this.payment,request):direct?directChallenge(this.payment,false,resourceUrl):paymentChallenge(this.payment,resourceUrl);
+    const challenge = (error="Payment required") => pilot?pilotChallenge(this.payment,path,false,null,error):guard?guardChallenge(this.payment,request,error):direct?directChallenge(this.payment,false,resourceUrl,error):paymentChallenge(this.payment,resourceUrl,false,error);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
     if (signature) audit(request, "payment_signature_received");
@@ -676,13 +785,12 @@ export class AegiPaymentJournal extends DurableObject {
     }
     const directResult=direct?validateJson(body):null;
     if(guard&&!guardInput(body)){audit(request,"payment_input_rejected",{reason:"invalid_guard_input"});return !signature?challenge():reply(400,{error:"Invalid authenticated guard input"});}
-    const { transaction, recipient, amount } = body ?? {};
-    if (!direct && !guard && !pilot && (typeof transaction !== "string" || !hash.test(transaction)
-      || typeof recipient !== "string" || !address.test(recipient)
-      || typeof amount !== "string" || !/^[1-9][0-9]{0,77}$/.test(amount))) {
-      audit(request, "payment_input_rejected", { reason: "invalid_transfer_input" });
-      return !signature ? challenge() : reply(400, { error: "Provide transaction, recipient and amount in USDC base units" });
+    const transferErr = !direct && !guard && !pilot ? transferInputError(body) : null;
+    if (transferErr) {
+      if (!signature) { audit(request, "payment_input_rejected", { reason: "invalid_transfer_input", input_error: transferErr }); return challenge(); }
+      return transferInputRejected(request, transferErr, 400);
     }
+    const { transaction, recipient, amount } = body ?? {};
     const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
       (byte) => byte.toString(16).padStart(2, "0")).join("");
     const input = direct || guard || pilot ? null : [transaction.toLowerCase(), recipient.toLowerCase(), amount];
@@ -712,22 +820,24 @@ export class AegiPaymentJournal extends DurableObject {
     const requirements = paymentRequirements(this.payment);
     if (!signature || signature.length > 8192) return challenge();
     let proof;
-    try { proof = JSON.parse(atob(signature)); } catch { audit(request, "payment_verification_failed", { reason: "malformed_signature" }); return challenge(); }
+    try { proof = decodeBase64Json(signature); } catch { audit(request, "payment_verification_failed", { reason: "malformed_signature" }); return challenge("malformed_signature"); }
     const authorization = proof?.payload?.authorization;
     if (proof?.x402Version !== 2 || !authorization || !address.test(authorization.from ?? "")
       || !hash.test(authorization.nonce ?? "") || typeof authorization.to !== "string"
       || authorization.to.toLowerCase() !== payTo.toLowerCase() || authorization.value !== requirements.amount
       || proof.accepted?.network !== network || proof.accepted?.scheme !== "exact"
       || typeof proof.accepted?.asset !== "string" || proof.accepted.asset.toLowerCase() !== asset
-      || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge(); }
+      || (proof.accepted?.payTo !== undefined && (typeof proof.accepted.payTo !== "string" || proof.accepted.payTo.toLowerCase() !== payTo.toLowerCase()))
+      || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge("payment_requirements_mismatch"); }
 
-    if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge();}
-    if(pilot){
-      const authorizationId=authorization.from.toLowerCase()+":"+authorization.nonce.toLowerCase();
-      if(this.sql.exec("SELECT id FROM calls WHERE authorization = ?",authorizationId).toArray().length){
-        audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
-        return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
-      }
+    if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge("payment_resource_mismatch");}
+    // Never return a 402 challenge for an authorization already reserved or
+    // awaiting confirmation (even if retried under a different Idempotency-Key),
+    // so automated clients are not prompted to sign a second payment.
+    const existingAuthId=authorization.from.toLowerCase()+":"+authorization.nonce.toLowerCase();
+    if(this.sql.exec("SELECT id FROM calls WHERE authorization = ?",existingAuthId).toArray().length){
+      audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
+      return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
     }
     if(privateInput){
       // Forward only the standard EIP-3009 authorization, bounded signature and
@@ -762,18 +872,35 @@ export class AegiPaymentJournal extends DurableObject {
       // Switch only BEFORE verify, never after any settlement has been attempted.
       if(provider==="cdp"&&cdpCapReached())provider="existing";
       if(provider==="cdp"){
+        if(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()){
+          audit(request,"payment_verification_failed",{reason:"payment_requirements_mismatch",facilitator_provider:provider});
+          return challenge("payment_requirements_mismatch");
+        }
         const terms=await challenge().json();
-        const canonicalResource=canonicalCdpResource({network,path,ingress,requestUrl:request.url,proofResource:proof.resource,challengeResource:terms.resource});
+        let canonicalResource;
+        try{
+          canonicalResource=canonicalCdpResource({network,path,ingress,requestUrl:request.url,proofResource:proof.resource,challengeResource:terms.resource});
+        }catch{
+          audit(request,"payment_verification_failed",{reason:"payment_resource_mismatch",facilitator_provider:provider});
+          return challenge("payment_resource_mismatch");
+        }
         transport=createCdpJournalTransport(this.guardEnv,{network,path,requirements,canonicalResource,bazaar:network==="eip155:8453"&&ingress==="http"?terms.extensions?.bazaar:undefined});
       }
     }
     audit(request, "facilitator_verify_started",{facilitator_provider:provider});
     let verified;
-    try { verified = transport?await transport.verify(proof):await post(facilitator + "/verify", payment); }
-    catch (error) { audit(request, "payment_verification_failed", { reason: "facilitator_unavailable", facilitator_provider:provider }); return reply(503,{status:"indeterminate",reason:"facilitator_verify_unavailable",settlement_started:false}); }
-    if (verified.isValid !== true) {
-      audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: safeFacilitatorReason(verified.invalidReason) });
-      return challenge();
+    try { verified = transport?await transport.verify(proof):await verifyPayment(facilitator + "/verify", payment); }
+    catch (error) {
+      const httpStatus=Number.isInteger(error?.httpStatus)?error.httpStatus:undefined;
+      const reason=httpStatus===429?"facilitator_rate_limited":"facilitator_unavailable";
+      audit(request, "payment_verification_failed", { reason, facilitator_provider:provider, ...(httpStatus?{facilitator_http_status:httpStatus}:{}) });
+      return reply(503,{status:"indeterminate",reason:httpStatus===429?"facilitator_rate_limited":"facilitator_verify_unavailable",settlement_started:false});
+    }
+    if (!verified || verified.isValid !== true) {
+      const facilitatorReason=safeFacilitatorReason(verified?.invalidReason);
+      const httpStatus=Number.isInteger(verified?.http_status)?verified.http_status:undefined;
+      audit(request, "payment_verification_failed", { reason: "facilitator_rejected", facilitator_reason: facilitatorReason, facilitator_provider:provider, ...(httpStatus?{facilitator_http_status:httpStatus}:{}) });
+      return challenge(facilitatorReason==="unknown_or_unclassified"?"Payment not accepted":facilitatorReason);
     }
     audit(request, "payment_verified", { network });
     let result;
