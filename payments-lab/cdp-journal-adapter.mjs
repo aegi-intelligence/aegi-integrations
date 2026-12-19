@@ -67,13 +67,27 @@ export function createCdpJournalTransport(env,{network,path,requirements,canonic
   try{
    const r=await fetchImpl(origin+"/"+operation,{method:"POST",headers:{Authorization:"Bearer "+jwt,"Content-Type":"application/json"},body:JSON.stringify({x402Version:2,paymentPayload,paymentRequirements:requirements}),redirect:"manual",signal:AbortSignal.timeout(25000)});
    httpStatus=r.status;
+   if(operation==="verify"&&[400,402,422].includes(r.status)){
+    let rejected;
+    try{rejected=await r.json();}catch{phase="invalid_json";throw Error("invalid json");}
+    if(rejected&&typeof rejected==="object"&&rejected.isValid===false){
+     return {isValid:false,http_status:r.status,invalidReason:rejected.invalidReason};
+    }
+    phase="upstream_rejected";throw Error("upstream rejected");
+   }
    if(!r.ok){phase="upstream_rejected";throw Error("upstream rejected");}
    phase="invalid_json";
-   return await r.json();
+   const parsed=await r.json();
+   if(operation==="verify"&&parsed&&typeof parsed==="object"&&parsed.isValid===false){
+    return {isValid:false,http_status:r.status,invalidReason:parsed.invalidReason};
+   }
+   return parsed;
   }catch(error){
-   const reason=phase==="transport"&&(error?.name==="TimeoutError"||error?.name==="AbortError")?"timeout":phase;
+   const reason=phase==="transport"&&(error?.name==="TimeoutError"||error?.name==="AbortError")?"timeout":httpStatus===429?"rate_limited":phase;
    diagnostic(reason,httpStatus);
-   throw Error(operation==="settle"?"settlement_uncertain":"facilitator_unavailable");
+   const failure=Error(operation==="settle"?"settlement_uncertain":httpStatus===429?"facilitator_rate_limited":"facilitator_unavailable");
+   if(Number.isInteger(httpStatus))failure.httpStatus=httpStatus;
+   throw failure;
   }
  };
  return Object.freeze({verify:proof=>call("verify",proof),settle:proof=>call("settle",proof)});

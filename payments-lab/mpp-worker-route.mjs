@@ -28,7 +28,7 @@ export async function workerMpp(request,env){
     attempt_id:attempt,network,status,credential_present:request.headers.has("Authorization")}));
   try{
     const response=await nativeMppBridge(request,{enabled:true,recipient,network,
-      secretKey:env.MPP_SECRET_KEY,
+      secretKey:env.MPP_SECRET_KEY,attemptId:attempt,
       journal:{fetch:internal=>env.AEGI_PAYMENT_JOURNAL.getByName(network).fetch(internal)}});
     log(response.status);
     return wrap(response);

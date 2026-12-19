@@ -5,6 +5,7 @@ const textResult=(data,isError=false)=>({...(isError?{isError:true}:{}),structur
 const failure=(error,extra={})=>textResult({error,...extra},true);
 const bytes=s=>new TextEncoder().encode(s).length;
 const encode=value=>btoa(JSON.stringify(value).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));
+const decodeBase64Json=value=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(value),c=>c.charCodeAt(0))));
 const hash=/^0x[0-9a-f]{64}$/i;
 export const paidToolNames=["validate_json_paid","verify_usdc_transfer_paid",GUARD_TOOL];
 export function paidToolDefinitions(direct,transfer,mainnet=false,guardPilot=false){
@@ -87,7 +88,8 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
    let terms;try{terms=await response.json();}catch{return reject("payment_terms_unavailable","payment_terms_unavailable");}
    if(!plain(terms)||terms.x402Version!==2||!Array.isArray(terms.accepts)||terms.accepts.length!==1||!plain(terms.resource)||typeof terms.resource.description!=="string")return reject("payment_terms_invalid","invalid_payment_terms");
    // HTTP Bazaar extension is not valid MCP discovery metadata.
-   const challenge={x402Version:2,error:proofPresent?"Payment not accepted":"Payment required",resource:{url:resource,description:terms.resource.description,mimeType:"application/json"},accepts:terms.accepts};
+   // The in-process HTTP worker emits only fixed or allowlisted error codes.
+   const challenge={x402Version:2,error:proofPresent?(typeof terms.error==="string"&&terms.error!=="Payment required"?terms.error:"Payment not accepted"):"Payment required",resource:{url:resource,description:terms.resource.description,mimeType:"application/json"},accepts:terms.accepts};
    log(proofPresent?"payment_not_accepted":"payment_required");
    return textResult(challenge,true);
  }
@@ -98,7 +100,7 @@ export async function paidToolCall({req,env,name,args,meta,verifyTransfer,valida
    return failure("operation_not_completed",{status:response.status,retry_with_new_payment:false});
  }
  let receipt,data;
- try{receipt=JSON.parse(atob(response.headers.get("PAYMENT-RESPONSE")??""));data=await response.json();}
+ try{receipt=decodeBase64Json(response.headers.get("PAYMENT-RESPONSE")??"");data=await response.json();}
  catch{log("indeterminate",{reason:"receipt_unreadable"});return failure("payment_status_indeterminate",{retry_with_new_payment:false});}
  if(!proofPresent||!plain(receipt)||receipt.success!==true||!hash.test(receipt.transaction??"")||receipt.network!==proof.accepted.network||!plain(data)){
    log("indeterminate",{reason:"receipt_invalid"});

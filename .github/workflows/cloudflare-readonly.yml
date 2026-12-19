@@ -45,7 +45,9 @@ jobs:
             const find=n=>bindings.find(b=>b.name===n);
             const safeFlag=b=>b?.type==='plain_text'&&['0','1'].includes(b.text)?b.text:(b?'unexpected type or value':'missing');
             console.log(JSON.stringify({scope:'script settings; not version-specific',
-              flags:Object.fromEntries(['AEGI_ENABLE_MCP_X402','AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT'].map(n=>[n,safeFlag(find(n))])),
+              flags:Object.fromEntries(['AEGI_ENABLE_MCP_X402','AEGI_ENABLE_MPP','AEGI_ENABLE_MPP_MAINNET','AEGI_ENABLE_MAINNET_SETTLEMENT','AEGI_ENABLE_CDP_MAINNET','AEGI_ENABLE_TRANSPORT_GUARD_PILOT','AEGI_ENABLE_SETTLEMENT_EVIDENCE_PILOT','AEGI_ENABLE_IBAN_INTEGRITY_PILOT','AEGI_ENABLE_INVOICE_INTEGRITY_PILOT','AEGI_ENABLE_GUARD_PILOT'].map(n=>[n,safeFlag(find(n))])),
+              mcp_allowed_origins_configured:Boolean(find('AEGI_MCP_ALLOWED_ORIGINS')?.text?.trim()),
+              cdp_routes_configured:find('AEGI_CDP_ROUTES')?.type==='plain_text'?find('AEGI_CDP_ROUTES').text:'missing',
               mpp_secret_present:find('MPP_SECRET_KEY')?.type==='secret_text',
               journal_present:find('AEGI_PAYMENT_JOURNAL')?.type==='durable_object_namespace'},null,2));
           }
@@ -84,7 +86,7 @@ jobs:
             }
           }
           // POST-specific event counts; never count repeated stage logs as separate requests.
-          const paymentRoutes=['/validate-json','/verify-transfer'];
+          const paymentRoutes=['/validate-json','/verify-transfer','/transport-guard','/settlement-evidence','/validate-iban','/validate-invoice'];
           const discoveryRoutes=['/mcp','/discover','/match','other'];
           const eq=(key,value,type='string')=>({key,type,operation:'eq',value});
           const any=(key,allowed,type='string')=>({kind:'group',filterCombination:'or',filters:allowed.map(v=>eq(key,v,type))});
@@ -111,6 +113,8 @@ jobs:
           for(const hours of [1,24]){
             await grouped('x402_post_requests_'+hours+'h',hours,[eq('stage','payment_request_received'),eq('method','POST')],'route',paymentRoutes);
             await grouped('x402_post_stages_'+hours+'h',hours,[eq('event','payment_stage'),eq('$workers.event.request.method','POST')],'stage',stages);
+            await grouped('x402_post_failure_reasons_'+hours+'h',hours,[eq('event','payment_stage'),eq('stage','payment_verification_failed')],'reason',['malformed_signature','payment_requirements_mismatch','pilot_resource_mismatch','guard_resource_mismatch','payment_resource_mismatch','facilitator_unavailable','facilitator_rate_limited','facilitator_rejected']);
+            await grouped('x402_post_facilitator_status_'+hours+'h',hours,[eq('event','payment_stage'),eq('stage','payment_verification_failed')],'facilitator_http_status',[400,401,402,403,422,429,500,502,503,504],'number');
             await grouped('discovery_post_'+hours+'h',hours,[eq('event','discovery_request'),eq('method','POST')],'route',discoveryRoutes);
             // MPP finished log has no application-level method field. Use Cloudflare request metadata.
             await grouped('mpp_post_status_'+hours+'h',hours,[eq('event','mpp_request_finished'),eq('$workers.event.request.method','POST')],'status',[200,400,402,405,409,413,429,500,502,503],'number');
@@ -118,8 +122,8 @@ jobs:
           // MCP events are separate from HTTP journal events (which can include
           // internal MCP forwarding). Never add them together as unique requests.
           const mcpStages=['tool_call','arguments_normalized','rejected','proof_forwarded','payment_required','payment_not_accepted','operation_failed','indeterminate','paid_result'];
-          const mcpReasons=['arguments_not_object','arguments_too_large','unexpected_argument_fields','records_json_invalid','required_fields_json_invalid','records_invalid','required_fields_invalid','validation_schema_invalid','transfer_arguments_invalid','metadata_invalid','mixed_transport','payment_payload_invalid','payment_resource_mismatch','payment_payload_too_large','payment_terms_unavailable','payment_terms_invalid'];
-          const mcpTools=['validate_json_paid','verify_usdc_transfer_paid'];
+          const mcpReasons=['arguments_not_object','arguments_too_large','unexpected_argument_fields','records_json_invalid','required_fields_json_invalid','records_invalid','required_fields_invalid','validation_schema_invalid','transfer_arguments_invalid','guard_arguments_invalid','metadata_invalid','mixed_transport','payment_payload_invalid','payment_resource_mismatch','payment_payload_too_large','payment_terms_unavailable','payment_terms_invalid'];
+          const mcpTools=['validate_json_paid','verify_usdc_transfer_paid','check_guard_paid'];
           for(const hours of [1,24]){
             const native=eq('event','mcp_x402_stage');
             await grouped('mcp_native_stages_'+hours+'h',hours,[native],'stage',mcpStages);
