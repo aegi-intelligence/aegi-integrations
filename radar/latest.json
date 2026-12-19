@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-19T06:59:56.425348+00:00",
+  "timestamp": "2026-12-19T18:51:51.982325+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,15 +18,15 @@
       "errors": []
     }
   },
-  "unique_signals": 29,
+  "unique_signals": 28,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 14,
-      "last_7d": 13,
+      "sample_count_30d": 20,
+      "last_7d": 19,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 3,
-      "purchase_language_count": 0,
+      "engagement_sum": 7,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
@@ -34,31 +34,31 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/culiops/culibox/issues/461",
-        "https://github.com/tylerdinh/terrarium/issues/3",
-        "https://github.com/dagucloud/dagu/issues/5227",
-        "https://github.com/Kiriketsuki/deKide/issues/17",
-        "https://github.com/matt-debacker/pantry/issues/96"
+        "https://github.com/Significant-Gravitas/AutoGPT/issues/18393",
+        "https://github.com/skyphusion-labs/pagefeather/issues/3282",
+        "https://github.com/omnigent-ai/omnigent/issues/18682",
+        "https://github.com/elizaOS/eliza/issues/52448",
+        "https://github.com/xiidoz/grimmory-mcp/issues/58"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 9,
-      "last_7d": 9,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
-      "purchase_language_count": 0,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/KipshidzeNikoloz/riffle/issues/80",
-        "https://github.com/KipshidzeNikoloz/riffle/issues/78",
-        "https://github.com/TomiWebPro/StudyKing/issues/3495",
-        "https://github.com/DenimPatel/zion/issues/176",
-        "https://github.com/SUPPERDENOT/S.P.GUARDcheckpoint/issues/27"
+        "https://github.com/andrewserrazina/apexaviation/issues/404",
+        "https://github.com/BrianCox7/second-brain/issues/58",
+        "https://github.com/tadtaxiadvertising/tad-dooh-platform/issues/1000",
+        "https://github.com/KomeiDiSanXian/remilia/issues/671",
+        "https://github.com/oneshot-agent/oneshot-gtm/issues/1212"
       ]
     },
     "workflow_reliability": {
@@ -74,8 +74,8 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -86,11 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/istarwyh/mcpadvisor/issues/60",
-        "https://github.com/kburson/aitm/issues/1271",
-        "https://github.com/kburson/aitm/issues/1267",
-        "https://github.com/Zeyafix/zedone/issues/220",
-        "https://github.com/ghjicb/dsh-Go/issues/33"
+        "https://github.com/lerejbox/project-harness/issues/99"
       ]
     }
   },
