@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-18T18:58:22.565776+00:00",
+  "timestamp": "2026-12-19T06:59:56.425348+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 38,
+  "unique_signals": 29,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 17,
-      "last_7d": 16,
+      "sample_count_30d": 14,
+      "last_7d": 13,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 9,
+      "engagement_sum": 3,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/karasho62/JOB_SCRAPER/issues/545",
-        "https://github.com/karasho62/JOB_SCRAPER/issues/533",
-        "https://github.com/datafaust/lead-generator/issues/28",
-        "https://github.com/primandproper/primitives-go/issues/177",
-        "https://github.com/notlabs/nusage/issues/89"
+        "https://github.com/culiops/culibox/issues/461",
+        "https://github.com/tylerdinh/terrarium/issues/3",
+        "https://github.com/dagucloud/dagu/issues/5227",
+        "https://github.com/Kiriketsuki/deKide/issues/17",
+        "https://github.com/matt-debacker/pantry/issues/96"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 18,
-      "last_7d": 18,
+      "sample_count_30d": 9,
+      "last_7d": 9,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/KomeiDiSanXian/remilia/issues/485",
-        "https://github.com/KomeiDiSanXian/remilia/issues/489",
-        "https://github.com/acc-aqt/Hopet/issues/1",
-        "https://github.com/KomeiDiSanXian/remilia/issues/484",
-        "https://github.com/AbdelrahmanAhmedSAE/kanban-app/issues/13"
+        "https://github.com/KipshidzeNikoloz/riffle/issues/80",
+        "https://github.com/KipshidzeNikoloz/riffle/issues/78",
+        "https://github.com/TomiWebPro/StudyKing/issues/3495",
+        "https://github.com/DenimPatel/zion/issues/176",
+        "https://github.com/SUPPERDENOT/S.P.GUARDcheckpoint/issues/27"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 6,
+      "last_7d": 6,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,9 +86,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/KevinMenden/rohditor/issues/475",
-        "https://github.com/nwverse/persona/issues/35200",
-        "https://github.com/kjanat/micro509/issues/343"
+        "https://github.com/istarwyh/mcpadvisor/issues/60",
+        "https://github.com/kburson/aitm/issues/1271",
+        "https://github.com/kburson/aitm/issues/1267",
+        "https://github.com/Zeyafix/zedone/issues/220",
+        "https://github.com/ghjicb/dsh-Go/issues/33"
       ]
     }
   },
