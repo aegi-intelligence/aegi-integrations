@@ -339,20 +339,20 @@ async function verifyPayment(url, body) {
   throw err;
 }
 
-async function post(url, body) {
+async function post(url, body, timeoutMs = 25000) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(25000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const result = await response.json();
   if (!response.ok) throw new Error("Upstream rejected the request");
   return result;
 }
 
-async function rpc(method, params, url = "https://mainnet.optimism.io") {
-  const { result, error } = await post(url, { jsonrpc: "2.0", id: 1, method, params });
+async function rpc(method, params, url = "https://mainnet.optimism.io", timeoutMs = 25000) {
+  const { result, error } = await post(url, { jsonrpc: "2.0", id: 1, method, params }, timeoutMs);
   if (error) throw new Error("OP Mainnet RPC failed");
   return result;
 }
@@ -659,12 +659,19 @@ export class AegiPaymentJournal extends DurableObject {
       ? [paymentRpc, "https://mainnet.base.org"]
       : [paymentRpc];
     const startBlock = BigInt(row.first_block);
+    const deadlineMs = Date.now() + 20000;
+    const rpcCall = (method, params, source) => {
+      const remaining = deadlineMs - Date.now();
+      if (remaining <= 0) throw Error("recover_deadline_exceeded");
+      return rpc(method, params, source, Math.min(6000, remaining));
+    };
     // Scan up to 3 bounded windows of 1,000 blocks (~100 min on Base 2s blocks)
-    // with read-only RPC failover so transient 429/5xx or delayed inclusion does
-    // not permanently trap a settled operation in settlement_pending_review.
+    // with read-only RPC failover and a 6s/request, 20s total deadline so
+    // transient 429/5xx or hanging RPCs never exceed edge/client timeouts.
     for (const sourceRpc of rpcSources) {
+      if (Date.now() >= deadlineMs) break;
       let finalBlock;
-      try { finalBlock = await rpc("eth_getBlockByNumber", ["finalized", false], sourceRpc); }
+      try { finalBlock = await rpcCall("eth_getBlockByNumber", ["finalized", false], sourceRpc); }
       catch { continue; }
       if (!finalBlock || !/^0x[0-9a-f]+$/i.test(finalBlock.number ?? "")) continue;
       const finalizedNum = BigInt(finalBlock.number);
@@ -676,7 +683,7 @@ export class AegiPaymentJournal extends DurableObject {
         const limit = fromNum + 999n;
         const toBlock = finalizedNum <= limit ? finalBlock.number : "0x" + limit.toString(16);
         try {
-          const logs = await rpc("eth_getLogs", [{
+          const logs = await rpcCall("eth_getLogs", [{
             address: asset, fromBlock: "0x" + fromNum.toString(16), toBlock,
             topics: [authorizationTopic, topic(payer), nonce],
           }], sourceRpc);
@@ -687,9 +694,9 @@ export class AegiPaymentJournal extends DurableObject {
       if (!used || used.length !== 1 || used[0].removed) return null;
       let receipt, canonical;
       try {
-        receipt = await rpc("eth_getTransactionReceipt", [used[0].transactionHash], sourceRpc);
+        receipt = await rpcCall("eth_getTransactionReceipt", [used[0].transactionHash], sourceRpc);
         if (!receipt?.blockNumber || !/^0x[0-9a-f]+$/i.test(receipt.blockNumber)) return null;
-        canonical = await rpc("eth_getBlockByNumber", [receipt.blockNumber, false], sourceRpc);
+        canonical = await rpcCall("eth_getBlockByNumber", [receipt.blockNumber, false], sourceRpc);
       } catch { continue; }
       if (receipt?.status !== "0x1"
         || typeof receipt.blockHash !== "string" || typeof used[0].blockHash !== "string"
@@ -824,12 +831,13 @@ export class AegiPaymentJournal extends DurableObject {
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge("payment_requirements_mismatch"); }
 
     if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge("payment_resource_mismatch");}
-    if(pilot){
-      const authorizationId=authorization.from.toLowerCase()+":"+authorization.nonce.toLowerCase();
-      if(this.sql.exec("SELECT id FROM calls WHERE authorization = ?",authorizationId).toArray().length){
-        audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
-        return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
-      }
+    // Never return a 402 challenge for an authorization already reserved or
+    // awaiting confirmation (even if retried under a different Idempotency-Key),
+    // so automated clients are not prompted to sign a second payment.
+    const existingAuthId=authorization.from.toLowerCase()+":"+authorization.nonce.toLowerCase();
+    if(this.sql.exec("SELECT id FROM calls WHERE authorization = ?",existingAuthId).toArray().length){
+      audit(request,"payment_conflict",{reason:"authorization_already_reserved"});
+      return reply(409,{status:"authorization_already_reserved",retry_with_new_payment:false});
     }
     if(privateInput){
       // Forward only the standard EIP-3009 authorization, bounded signature and

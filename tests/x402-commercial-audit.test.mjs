@@ -318,3 +318,30 @@ test("recover() fails over to secondary Base RPC and checks canonical block hash
     j.db.close();
   }
 });
+
+test("already-reserved authorization retried with a different Idempotency-Key returns 409, never 402", async () => {
+  const j = makeJournal({ AEGI_ENABLE_MAINNET_SETTLEMENT: "1", AEGI_PROD_RECIPIENT: payTo });
+  const old = globalThis.fetch;
+  try {
+    const ctx = { storage: { sql: makeSql(j.db), sync: async () => {} } };
+    const inst = new AegiPaymentJournal(ctx, j.env);
+    inst.ctx = ctx;
+    const p = makeProof({ nonce: "6" });
+    const auth = p.payload.authorization.from.toLowerCase() + ":" + p.payload.authorization.nonce.toLowerCase();
+    j.db.prepare("INSERT INTO calls (id, input, verdict, authorization, pay_to, first_block, settlement, facilitator_provider) VALUES (?, ?, ?, ?, ?, ?, NULL, 'existing')")
+      .run("prior-id", "[]", JSON.stringify({ status: "PASS" }), auth, payTo.toLowerCase(), "0x10");
+    globalThis.fetch = async () => { throw Error("facilitator must not be called for reserved authorization"); };
+    const envWithInst = { ...j.env, AEGI_PAYMENT_JOURNAL: { getByName: () => ({ fetch: (req) => inst.fetch(req) }) } };
+    const retry = await verifyTransfer(postReq("/validate-json", batch, {
+      "PAYMENT-SIGNATURE": b64(p),
+      "Idempotency-Key": "f".repeat(64),
+    }), envWithInst);
+    assert.equal(retry.status, 409);
+    const data = await retry.json();
+    assert.equal(data.status, "authorization_already_reserved");
+    assert.equal(data.retry_with_new_payment, false);
+  } finally {
+    globalThis.fetch = old;
+    j.db.close();
+  }
+});
