@@ -9,7 +9,18 @@ import { agentCard, a2a } from "./payments-lab/a2a-verification.mjs";
 import { paidToolNames, paidToolDefinitions, paidToolCall } from "./payments-lab/mcp-x402-adapter.mjs";
 import { workerMpp } from "./payments-lab/mpp-worker-route.mjs";
 import { verifyTransfer, x402Manifest, qualifyBuyer, directValidation, transferVerification, validateJson, optimismDiagnostic } from "./x402-worker.mjs";
+import * as vrpWasmNs from "./vrp/vrp_wasm.wasm";
+import vrpCatalog from "./vrp/p03_aegi_catalog_synced.mjs";
+import { AegiVrpWorkerPlugin } from "./vrp/integrations/aegi-adapter/vrp-worker-plugin.mjs";
 export { AegiPaymentJournal } from "./x402-worker.mjs";
+let _vrpPluginPromise = null;
+async function handleVrpPilot(req, env) {
+ if (!_vrpPluginPromise) {
+  _vrpPluginPromise = AegiVrpWorkerPlugin.create(vrpWasmNs, vrpCatalog, null, "vrp-pilot:v1:aegi");
+ }
+ const plugin = await _vrpPluginPromise;
+ return plugin.handleFetch(req, env);
+}
 const paidExecution={provider:"Apify",actor_id:"4g9GevmQ9U8odHTDq",store_url:"https://apify.com/aegi-intelligence/aegi-data-integrity-checker",mcp_url:"https://mcp.apify.com/?tools=aegi-intelligence/aegi-data-integrity-checker",url:"https://api.apify.com/v2/actors/4g9GevmQ9U8odHTDq/run-sync-get-dataset-items",method:"POST",authentication:"Use your own Apify bearer token directly with api.apify.com. Never send tokens to AEGI Discovery.",budget_parameter:"maxTotalChargeUsd",billing:"Pay per event via customer Apify account; actual charges depend on platform terms, credits and events. Explicit customer authorization required.",input_example:{records:[{id:"example-1"}],requiredFields:["id"],strictMode:false},price_per_verification_usd:0.001,minimum_start_usd:0.00005,documentation:"https://docs.apify.com/api/v2/actor-run-sync-get-dataset-items-post"};
 import { privateDashboard } from "./radar/private-dashboard.mjs";
 import { dashboard } from "./radar/dashboard.mjs";
@@ -314,6 +325,7 @@ async function handle(req,env={}){
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
+ if(path.startsWith("/vrp")&&env?.AEGI_ENABLE_FIRST_CONTACT_VRP==="1")return handleVrpPilot(req,env);
  if(publicDiscoveryPaths.has(path)&&req.method==="OPTIONS")return new Response(null,{status:204,headers:publicCorsHeaders});
  if(path==="/.well-known/agent-card.json"||path==="/.well-known/agent.json")return publicDiscoveryCors(await agentCard(req,env,path.endsWith("/agent.json")));
  if(path==="/a2a"||path==="/a2a/v0.3")return a2a(req,env,{verifyTransfer,validateJson},path==="/a2a/v0.3");
