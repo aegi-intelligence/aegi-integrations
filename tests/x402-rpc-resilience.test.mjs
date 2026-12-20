@@ -448,8 +448,10 @@ test("8. Optimism nonexistent transaction: returns distinct 503 transaction_not_
     globalThis.fetch = async (url, o) => {
       if (url.endsWith("/verify")) return Response.json({ isValid: true });
       if (url.endsWith("/settle")) { settleCalls++; throw Error("must not settle"); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com" || url === "https://mainnet.base.org") return healthyBaseRpc(data);
       seenOptimismHosts.add(new URL(url).hostname);
-      return healthyOptimismRpc(JSON.parse(o.body), { receipt: null });
+      return healthyOptimismRpc(data, { receipt: null });
     };
     const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h.env);
     assert.equal(r.status, 503);
@@ -492,7 +494,7 @@ test("9. Optimism unfinalized transaction: returns distinct 503 transaction_not_
       const data = JSON.parse(o.body);
       if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data);
       if (url === "https://mainnet.optimism.io") return healthyOptimismRpc(data, { receiptBlock: "0x20", finalizedBlock: "0x15" });
-      if (url === "https://optimism-rpc.publicnode.com") return healthyOptimismRpc(data, { receiptBlock: "0x20", finalizedBlock: "0x25" });
+      if (url === "https://optimism.gateway.tenderly.co") return healthyOptimismRpc(data, { receiptBlock: "0x20", finalizedBlock: "0x25" });
       throw Error("unexpected " + url);
     };
     const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h2.env);
@@ -522,7 +524,7 @@ test("10. Valid and finalized Optimism transaction: confirms and settles once (i
         }
         return healthyOptimismRpc(data);
       }
-      if (url === "https://optimism-rpc.publicnode.com") return healthyOptimismRpc(data);
+      if (url === "https://optimism.gateway.tenderly.co") return healthyOptimismRpc(data);
       throw Error("unexpected " + url);
     };
     const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h.env);
@@ -608,5 +610,202 @@ test("12. Uncertain settlement: never triggers a second debit attempt on retry",
     assert.deepEqual(await retry.json(), { status: "settlement_pending_review" });
     assert.equal(settleCalls, 1);
     assertNoSecretsInLogs(h.logs);
+  } finally { h.close(); }
+});
+
+// P0-B.1: Staggered hedged read on Base (slow primary > hedgeDelayMs -> secondary wins and cancels primary)
+test("13. P0-B Base staggered hedge: slow primary triggers secondary after hedgeDelayMs and aborts losing primary", async () => {
+  const origFetch = globalThis.fetch;
+  let primaryAborted = false, secondaryCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url === "https://base-rpc.publicnode.com") {
+        return new Promise((_, reject) => {
+          o.signal.addEventListener("abort", () => {
+            primaryAborted = true;
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+      }
+      if (url === "https://mainnet.base.org") {
+        secondaryCalls++;
+        return healthyBaseRpc(JSON.parse(o.body));
+      }
+      throw Error("unexpected " + url);
+    };
+    const t0 = Date.now();
+    const res = await readPaymentChainBlock(network, "https://base-rpc.publicnode.com", {
+      hedgeDelayMs: 40,
+      providerTimeoutMs: 1500,
+      totalBudgetMs: 2500,
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(res.ok, true);
+    assert.equal(primaryAborted, true);
+    assert.equal(secondaryCalls, 3);
+    assert.equal(res.meta.rpc_role, "secondary");
+    assert.equal(res.meta.rpc_failover_attempted, true);
+    assert.equal(res.meta.rpc_failover_reason, "payment_rpc_hedge_slow_primary");
+    assert.equal(res.meta.rpc_failover_outcome, "secondary_ok");
+    assert.ok(elapsed < 400, `hedged failover should finish fast (took ${elapsed}ms, far below 1500ms timeout)`);
+  } finally { globalThis.fetch = origFetch; }
+});
+
+// P0-B.2 & P0-B.3: Cross-chain parallelization on /verify-transfer (Optimism + Base run concurrently after A3)
+test("14. P0-B cross-chain parallelization: Optimism evidence and Base block read run concurrently after A3", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  const events = [];
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      const data = JSON.parse(o.body);
+      if (url === "https://mainnet.optimism.io") {
+        events.push("op_start");
+        await new Promise((r) => setTimeout(r, 60));
+        events.push("op_end");
+        return healthyOptimismRpc(data);
+      }
+      if (url === "https://base-rpc.publicnode.com") {
+        events.push("base_start");
+        await new Promise((r) => setTimeout(r, 60));
+        events.push("base_end");
+        return healthyBaseRpc(data);
+      }
+      throw Error("unexpected " + url);
+    };
+    const t0 = Date.now();
+    const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer", nonce: "d" })), h.env);
+    const elapsed = Date.now() - t0;
+    assert.equal(r.status, 200);
+    assert.equal(settleCalls, 1);
+    // Base MUST have started BEFORE Optimism ended (proving concurrency!)
+    const firstBaseStart = events.indexOf("base_start");
+    const firstOpEnd = events.indexOf("op_end");
+    assert.ok(firstBaseStart !== -1 && firstOpEnd !== -1 && firstBaseStart < firstOpEnd, "Base RPC must run concurrently with Optimism RPC");
+    assert.ok(elapsed < 500);
+  } finally { h.close(); }
+});
+
+// P0-C (Cases 1..6): Pre-settlement abort, in-settlement disconnect, recovery, new-nonce guard, and legitimate recurring purchase
+test("15. P0-C Case 1: client disconnect BEFORE settlement aborts with 499, zero DO row, zero /settle", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  const ac = new AbortController();
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) {
+        await new Promise((r) => setTimeout(r, 30));
+        ac.abort(); // client disconnects while /verify completes (before reservation & before /settle)
+        return Response.json({ isValid: true });
+      }
+      if (url.endsWith("/settle")) { settleCalls++; throw Error("must NEVER settle after pre-settlement disconnect"); }
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+    const req = new Request(origin + "/validate-json", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": b64(makeProof({ nonce: "e" })) },
+      body: JSON.stringify(batch),
+      signal: ac.signal,
+    });
+    const r = await verifyTransfer(req, h.env);
+    assert.equal(r.status, 499);
+    assert.deepEqual(await r.json(), { status: "aborted", reason: "client_disconnected", settlement_started: false });
+    assert.equal(settleCalls, 0);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+  } finally { h.close(); }
+});
+
+test("16. P0-C Cases 2-6: disconnect during settle blocks naive new-nonce double-debit, allows same-proof recovery AND allows legitimate recurring purchases", async () => {
+  const h = makeHarness();
+  let verifyCalls = 0, settleCalls = 0;
+  const ac = new AbortController();
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) { verifyCalls++; return Response.json({ isValid: true }); }
+      if (url.endsWith("/settle")) {
+        settleCalls++;
+        if (settleCalls === 1) {
+          await new Promise((r) => setTimeout(r, 30));
+          ac.abort(); // Case 2: client disconnects DURING /settle
+        }
+        return Response.json({ success: true, network, transaction: hash(String(settleCalls)) });
+      }
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+
+    // Case 2 & 3: Settlement completes and persists A4 despite client disconnect
+    const proof1 = makeProof({ nonce: "1" });
+    const firstReq = new Request(origin + "/validate-json", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": b64(proof1) },
+      body: JSON.stringify(batch),
+      signal: ac.signal,
+    });
+    const r1 = await verifyTransfer(firstReq, h.env);
+    assert.equal(r1.status, 200);
+    assert.equal(settleCalls, 1);
+    assert.ok(h.logs.some((l) => l.stage === "paid_response_client_disconnected" && l.undelivered === true));
+
+    // Case 5a: Naive agent retries the EXACT SAME operation with a BRAND NEW nonce after timeout -> BLOCKED 409, zero double debit!
+    const proof2NewNonce = makeProof({ nonce: "2" });
+    const rNaive = await verifyTransfer(postReq("/validate-json", batch, proof2NewNonce), h.env);
+    assert.equal(rNaive.status, 409);
+    const naiveBody = await rNaive.json();
+    assert.equal(naiveBody.status, "prior_payment_undelivered_for_operation");
+    assert.equal(naiveBody.retry_with_new_payment, false);
+    assert.equal(verifyCalls, 1, "must block before calling /verify");
+    assert.equal(settleCalls, 1, "must NOT double-debit");
+
+    // Case 4: Compliant client retries with the ORIGINAL proof -> recovers 200 OK without second debit AND clears undelivered lock!
+    const rRec = await verifyTransfer(postReq("/validate-json", batch, proof1), h.env);
+    assert.equal(rRec.status, 200);
+    assert.equal((await rRec.json()).recovered, true);
+    assert.equal(settleCalls, 1);
+
+    // Case 6: Legitimate recurring purchase (same payer, same input, NEW nonce, after previous purchase was delivered/recovered) -> ALLOWED!
+    const proof3Legit = makeProof({ nonce: "3" });
+    const rLegit1 = await verifyTransfer(postReq("/validate-json", batch, proof3Legit), h.env);
+    assert.equal(rLegit1.status, 200);
+    assert.equal(settleCalls, 2);
+
+    // Second consecutive legitimate recurring purchase (previous delivered cleanly without disconnect) -> ALLOWED!
+    const proof4Legit = makeProof({ nonce: "4" });
+    const rLegit2 = await verifyTransfer(postReq("/validate-json", batch, proof4Legit), h.env);
+    assert.equal(rLegit2.status, 200);
+    assert.equal(settleCalls, 3);
+  } finally { h.close(); }
+});
+
+test("17. P0-C Case 5b: uncertain settlement blocks naive new-nonce retry for the same operation without blocking different inputs", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) {
+        settleCalls++;
+        if (settleCalls === 1) throw new Error("settle_timeout");
+        return Response.json({ success: true, network, transaction: hash("9") });
+      }
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+    // First attempt -> uncertain settlement (503)
+    const r1 = await verifyTransfer(postReq("/validate-json", batch, makeProof({ nonce: "1" })), h.env);
+    assert.equal(r1.status, 503);
+    assert.equal(settleCalls, 1);
+
+    // Same operation with brand-new nonce -> blocked 409 prior_settlement_pending_review, zero extra settle!
+    const rSameOpNewNonce = await verifyTransfer(postReq("/validate-json", batch, makeProof({ nonce: "2" })), h.env);
+    assert.equal(rSameOpNewNonce.status, 409);
+    assert.equal((await rSameOpNewNonce.json()).status, "prior_settlement_pending_review");
+    assert.equal(settleCalls, 1);
+
+    // Legitimate purchase for a DIFFERENT input by the same payer -> ALLOWED!
+    const otherBatch = { records: [{ id: "different-op-2" }], requiredFields: ["id"] };
+    const rDiffOp = await verifyTransfer(postReq("/validate-json", otherBatch, makeProof({ nonce: "3" })), h.env);
+    assert.equal(rDiffOp.status, 200);
+    assert.equal(settleCalls, 2);
   } finally { h.close(); }
 });

@@ -193,7 +193,7 @@ test("Optimism read-only failover uses a complete second snapshot after rate lim
    }
    if(url==="https://base-rpc.publicnode.com"){const base=baseRpcReply(data);if(base)return base;}
    if(url==="https://mainnet.optimism.io")return new Response("",{status:429});
-   assert.equal(url,"https://optimism-rpc.publicnode.com");fallbackMethods.push(data.method);
+   assert.equal(url,"https://optimism.gateway.tenderly.co");fallbackMethods.push(data.method);
    if(data.method==="eth_chainId")return Response.json({result:"0xa"});
    if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
    if(data.method==="eth_getBlockByNumber")return Response.json({result:data.params[0]==="finalized"?{number:"0x20"}:{hash:blockHash}});
@@ -217,7 +217,7 @@ test("Optimism read-only failover uses third provider after rate limit and recei
    }
    if(url==="https://base-rpc.publicnode.com"){const base=baseRpcReply(data);if(base)return base;}
    if(url==="https://mainnet.optimism.io")return new Response("",{status:429});
-   if(url==="https://optimism-rpc.publicnode.com"){if(data.method==="eth_getTransactionReceipt")return new Response("",{status:400});return Response.json({result:data.method==="eth_chainId"?"0xa":{number:"0x20"}});}
+   if(url==="https://optimism.gateway.tenderly.co"){if(data.method==="eth_getTransactionReceipt")return new Response("",{status:400});return Response.json({result:data.method==="eth_chainId"?"0xa":{number:"0x20"}});}
    assert.equal(url,"https://optimism.drpc.org/");fallbackMethods.push(data.method);
    if(data.method==="eth_chainId")return Response.json({result:"0xa"});
    if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
@@ -260,7 +260,7 @@ test("testnet journal diagnostic uses read-only methods, no payment or reservati
   globalThis.fetch=async(url,o)=>{
    const d=JSON.parse(o.body);assert.ok(["eth_chainId","eth_getBlockByNumber"].includes(d.method));assert.ok(!o.headers.Authorization);
    assert.equal(o.redirect,"manual");
-   if(url.includes("publicnode"))return new Response(null,{status:307,headers:{Location:"https://private-redirect.invalid/private-redirect-details"}});
+   if(url.includes("tenderly"))return new Response(null,{status:307,headers:{Location:"https://private-redirect.invalid/private-redirect-details"}});
    return Response.json({result:d.method==="eth_chainId"?"0xa":{number:"0x20"}});
   };
   const make=()=>new Request("https://journal.invalid/__internal/optimism-probe");
@@ -285,7 +285,7 @@ test("Mainnet CDP cap counts reservations even when settlement is uncertain; sub
    const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   assert.equal((await verifyTransfer(request(proof("/validate-json","c")),j.env)).status,503);
-  assert.equal((await verifyTransfer(request(proof("/validate-json","d")),j.env)).status,200);
+  assert.equal((await verifyTransfer(request(proof("/validate-json","d"),{records:[{id:"synthetic-2"}],requiredFields:["id"]}),j.env)).status,200);
   assert.equal(cdpSettles,1);assert.equal(legacySettles,1);
  }finally{globalThis.fetch=old;j.db.close();}
 });
