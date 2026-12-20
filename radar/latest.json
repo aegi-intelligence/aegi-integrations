@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-19T18:51:51.982325+00:00",
+  "timestamp": "2026-12-20T07:03:04.793614+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,15 +18,15 @@
       "errors": []
     }
   },
-  "unique_signals": 28,
+  "unique_signals": 33,
   "topics": {
     "json_structure": {
       "sample_count_30d": 20,
       "last_7d": 19,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 7,
-      "purchase_language_count": 1,
+      "engagement_sum": 9,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
@@ -34,51 +34,39 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/Significant-Gravitas/AutoGPT/issues/18393",
-        "https://github.com/skyphusion-labs/pagefeather/issues/3282",
-        "https://github.com/omnigent-ai/omnigent/issues/18682",
-        "https://github.com/elizaOS/eliza/issues/52448",
-        "https://github.com/xiidoz/grimmory-mcp/issues/58"
+        "https://github.com/Naxy/Agent-Engineering-Platform/issues/218",
+        "https://github.com/vercel/ai/issues/26503",
+        "https://github.com/stuagano/apx-agent/issues/1614",
+        "https://github.com/jbaker7989/VetManagementService/issues/46",
+        "https://github.com/jbaker7989/VetManagementService/issues/45"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 7,
-      "last_7d": 7,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 1,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/andrewserrazina/apexaviation/issues/404",
-        "https://github.com/BrianCox7/second-brain/issues/58",
-        "https://github.com/tadtaxiadvertising/tad-dooh-platform/issues/1000",
-        "https://github.com/KomeiDiSanXian/remilia/issues/671",
-        "https://github.com/oneshot-agent/oneshot-gtm/issues/1212"
-      ]
-    },
-    "workflow_reliability": {
-      "sample_count_30d": 0,
-      "last_7d": 0,
+      "sample_count_30d": 11,
+      "last_7d": 11,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [],
-      "evidence": []
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/TomiWebPro/StudyKing/issues/3773",
+        "https://github.com/TomiWebPro/StudyKing/issues/3772",
+        "https://github.com/RianMirebeck/flow_grpo/issues/4",
+        "https://github.com/ahammednibras8/agent-runtime/issues/28",
+        "https://github.com/KomeiDiSanXian/remilia/issues/704"
+      ]
     },
-    "service_discovery": {
+    "workflow_reliability": {
       "sample_count_30d": 1,
       "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,7 +74,26 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/lerejbox/project-harness/issues/99"
+        "https://github.com/jbaker7989/VetManagementService/issues/46"
+      ]
+    },
+    "service_discovery": {
+      "sample_count_30d": 4,
+      "last_7d": 4,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 3,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/marcusquinn/aidevops/issues/43372",
+        "https://github.com/SubstrateCo/substrate/issues/123",
+        "https://github.com/SubstrateCo/substrate/issues/124",
+        "https://github.com/chatmcp/mcpso/issues/10275"
       ]
     }
   },
