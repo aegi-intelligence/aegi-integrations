@@ -365,3 +365,151 @@ test("Option B: AegiPaymentJournal attributes ONLY verified server-signed tokens
     console.log = origLog;
   }
 });
+
+test("Discovery routes: VRP invisible when flag=0, discoverable across ALL existing routes when flag=1, and followable end-to-end", async () => {
+  // Charge worker.mjs avec un hook ESM synchrone pour `cloudflare:workers` (et fallback `mppx` si node_modules absent).
+  const { registerHooks } = await import("node:module");
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier === "cloudflare:workers") {
+        return {
+          shortCircuit: true,
+          url: "data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
+        };
+      }
+      if (specifier === "./payments-lab/mpp-worker-route.mjs") {
+        return {
+          shortCircuit: true,
+          url: "data:text/javascript,export async function workerMpp() { return new Response('mpp-stub', { status: 501 }); }",
+        };
+      }
+      return nextResolve(specifier, context);
+    },
+  });
+  let worker;
+  try {
+    ({ default: worker } = await import(new URL("../worker.mjs?vrp-discovery-test=1", import.meta.url).href));
+  } finally {
+    hooks.deregister();
+  }
+
+  const envOff = {
+    AEGI_ENABLE_MAINNET_SETTLEMENT: "1",
+    AEGI_PROD_RECIPIENT: PAY_TO,
+    AEGI_ENABLE_FIRST_CONTACT_VRP: "0",
+    AEGI_VRP_ADMIN_KEY: ADMIN_KEY,
+  };
+  const envOn = {
+    ...envOff,
+    AEGI_ENABLE_FIRST_CONTACT_VRP: "1",
+    AEGI_VRP_LIVE_MODE: "0",
+  };
+
+  const getRoutes = [
+    "/",
+    "/.well-known/aegi-discovery.json",
+    "/catalog",
+    "/openapi.json",
+    "/llms.txt",
+    "/.well-known/agent-card.json",
+    "/.well-known/agent.json",
+    "/.well-known/aegi-beacon.json",
+  ];
+
+  // 1. Flag OFF : aucune fuite VRP sur les routes de découverte existantes, /vrp/* renvoie 404
+  for (const route of getRoutes) {
+    const res = await worker.fetch(new Request(`${origin}${route}`, { method: "GET" }), envOff);
+    assert.equal(res.status, 200, `flag=0 ${route} doit rester 200`);
+    const text = await res.text();
+    assert.ok(!text.includes("/vrp/first-contact"), `flag=0 ${route} ne doit pas exposer /vrp/first-contact`);
+    assert.ok(!text.includes("first-contact-vrp"), `flag=0 ${route} ne doit pas exposer first-contact-vrp`);
+    assert.ok(!/netrust/i.test(text), `aucune mention NETRUST sur ${route}`);
+  }
+  const offVrpRes = await worker.fetch(
+    new Request(`${origin}/vrp/first-contact`, { method: "POST", body: "{}" }),
+    envOff
+  );
+  assert.equal(offVrpRes.status, 404, "flag=0 /vrp/first-contact doit rester 404");
+
+  // 2. Flag ON : TOUTES les routes de découverte existantes annoncent First Contact VRP
+  const discoveredEndpoints = new Set();
+  for (const route of getRoutes) {
+    const res = await worker.fetch(new Request(`${origin}${route}`, { method: "GET" }), envOn);
+    assert.equal(res.status, 200, `flag=1 ${route} doit renvoyer 200`);
+    const text = await res.text();
+    assert.ok(
+      text.includes("/vrp/first-contact") || text.includes("first-contact-vrp"),
+      `flag=1 ${route} doit annoncer First Contact VRP`
+    );
+    assert.ok(!/netrust/i.test(text), `aucune mention NETRUST sur ${route}`);
+    assert.ok(!text.includes(ADMIN_KEY), `aucune fuite de clé admin sur ${route}`);
+
+    if (route === "/" || route === "/.well-known/aegi-discovery.json") {
+      const json = JSON.parse(text);
+      assert.equal(json.operations.first_contact_vrp.url, "/vrp/first-contact");
+      assert.equal(json.operations.first_contact_vrp.free_first_contact, true);
+      assert.equal(json.operations.first_contact_vrp.payment_authorized, false);
+      discoveredEndpoints.add(json.operations.first_contact_vrp.url);
+    } else if (route === "/catalog") {
+      const json = JSON.parse(text);
+      const vrpSvc = json.services.find((s) => s.id === "aegi-intelligence/first-contact-vrp");
+      assert.ok(vrpSvc, "/catalog doit lister aegi-intelligence/first-contact-vrp");
+      assert.equal(vrpSvc.free_first_contact, true);
+      assert.equal(vrpSvc.payment_authorized, false);
+      discoveredEndpoints.add(new URL(vrpSvc.endpoint).pathname);
+    } else if (route === "/openapi.json") {
+      const json = JSON.parse(text);
+      assert.ok(json.paths["/vrp/first-contact"]?.post, "/openapi.json doit documenter POST /vrp/first-contact");
+      discoveredEndpoints.add("/vrp/first-contact");
+    } else if (route === "/.well-known/agent-card.json" || route === "/.well-known/agent.json") {
+      const json = JSON.parse(text);
+      assert.ok(
+        json.skills.some((s) => s.id === "first-contact-vrp"),
+        `${route} doit exposer la skill first-contact-vrp`
+      );
+    } else if (route === "/.well-known/aegi-beacon.json") {
+      const json = JSON.parse(text);
+      assert.equal(json.discovery.first_contact_vrp, `${origin}/vrp/first-contact`);
+      assert.equal(json.discovery.vrp_mcp, `${origin}/vrp/mcp`);
+    }
+  }
+
+  // 3. Route MCP existante (`POST /mcp` -> `list_services`) découvre également VRP lorsque flag=1
+  const mcpRes = await worker.fetch(
+    new Request(`${origin}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_services", arguments: {} },
+      }),
+    }),
+    envOn
+  );
+  assert.equal(mcpRes.status, 200);
+  const mcpText = await mcpRes.text();
+  assert.ok(mcpText.includes("aegi-intelligence/first-contact-vrp"), "/mcp list_services doit exposer VRP");
+
+  // 4. Suivi bout-en-bout : un agent qui suit l'URL découverte `/vrp/first-contact` obtient une offre gratuite valide + jeton signé
+  assert.ok(discoveredEndpoints.has("/vrp/first-contact"));
+  const followRes = await worker.fetch(
+    new Request(`${origin}/vrp/first-contact`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-VRP-Channel": "discovery_inbound" },
+      body: JSON.stringify({ agent_id: "discovering-agent-01", needs: ["verification", "proof"], detail_mode: "compact" }),
+    }),
+    envOn
+  );
+  assert.equal(followRes.status, 200);
+  assert.ok(followRes.headers.get("x-vrp-attribution-token")?.startsWith("vrp1."));
+  const followJson = await followRes.json();
+  const followSem = followJson.semantic;
+  assert.equal(followSem.semantic_version, "vrp-sem/1.0");
+  assert.equal(followSem.terms.payment_required_now, false);
+  assert.equal(followSem.terms.purchase_obligation, false);
+  assert.equal(followSem.proofs.confidential_assets_disclosed, false);
+  assert.equal(followSem.consent.purchase_authorization, "none");
+  assert.equal(followSem.consent.relation_accept_implies_purchase, false);
+});
