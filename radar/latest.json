@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-20T07:03:04.793614+00:00",
+  "timestamp": "2026-12-20T18:57:48.977164+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 33,
+  "unique_signals": 24,
   "topics": {
     "json_structure": {
       "sample_count_30d": 20,
       "last_7d": 19,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 9,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,36 +34,16 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/Naxy/Agent-Engineering-Platform/issues/218",
-        "https://github.com/vercel/ai/issues/26503",
-        "https://github.com/stuagano/apx-agent/issues/1614",
-        "https://github.com/jbaker7989/VetManagementService/issues/46",
-        "https://github.com/jbaker7989/VetManagementService/issues/45"
+        "https://github.com/wynxo/Kova/issues/494",
+        "https://github.com/f5-sales-demo/marketplace/issues/2045",
+        "https://github.com/OrestPokotylenko/dotnet-tidy/issues/76",
+        "https://github.com/Himanshul-Patel/repopilot/issues/24",
+        "https://github.com/Tunnelsats/tunnelsats-startos/issues/187"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 11,
-      "last_7d": 11,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/TomiWebPro/StudyKing/issues/3773",
-        "https://github.com/TomiWebPro/StudyKing/issues/3772",
-        "https://github.com/RianMirebeck/flow_grpo/issues/4",
-        "https://github.com/ahammednibras8/agent-runtime/issues/28",
-        "https://github.com/KomeiDiSanXian/remilia/issues/704"
-      ]
-    },
-    "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 1,
@@ -74,15 +54,29 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/jbaker7989/VetManagementService/issues/46"
+        "https://github.com/OpenRSI-Foundation/physics-commons/issues/4350",
+        "https://github.com/Adjoint-uk/chromadose/issues/122",
+        "https://github.com/WeAreFoolish/ORDAXIS_2/issues/2"
       ]
     },
-    "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+    "workflow_reliability": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 3,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
+    },
+    "service_discovery": {
+      "sample_count_30d": 3,
+      "last_7d": 3,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -90,10 +84,9 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/marcusquinn/aidevops/issues/43372",
-        "https://github.com/SubstrateCo/substrate/issues/123",
-        "https://github.com/SubstrateCo/substrate/issues/124",
-        "https://github.com/chatmcp/mcpso/issues/10275"
+        "https://github.com/KettuAI/Kettu/issues/8130",
+        "https://github.com/jaw9c/awesome-remote-mcp-servers/issues/4673",
+        "https://github.com/TelegramMessenger/Dictator/issues/611"
       ]
     }
   },
