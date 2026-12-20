@@ -357,9 +357,189 @@ async function rpc(method, params, url = "https://mainnet.optimism.io", timeoutM
   return result;
 }
 
+const PAYMENT_RPC_PROVIDER_TIMEOUT_MS = 3000;
+const PAYMENT_RPC_TOTAL_BUDGET_MS = 5500;
+const PAYMENT_BLOCK_MAX_AGE_SEC = 120;
+const PAYMENT_BLOCK_MAX_FUTURE_SEC = 60;
+const PAYMENT_BLOCK_DRIFT_TOLERANCE = 32n;
+const PAYMENT_BLOCK_REORG_TOLERANCE = 16n;
+const CANONICAL_NONZERO_HEX = /^0x[1-9a-f][0-9a-f]{0,14}$/i;
+const PAYMENT_CHAIN_IDS = { "eip155:8453": "0x2105", "eip155:84532": "0x14a34" };
+const PAYMENT_RPC_REASONS = new Set([
+  "payment_rpc_timeout",
+  "payment_rpc_redirect",
+  "payment_rpc_rate_limited",
+  "payment_rpc_http",
+  "payment_rpc_transport",
+  "payment_rpc_invalid_response",
+  "payment_rpc_chain_mismatch",
+  "payment_rpc_invalid_block",
+  "payment_rpc_stale_block",
+  "payment_rpc_incoherent_block",
+  "payment_rpc_budget_exceeded",
+]);
+
+// Read-only payment chain RPC helper: manual redirect rejection, bounded timeout,
+// strict JSON-RPC envelope validation. Never invokes settlement.
+async function paymentRpcRead(url, method, params, signal) {
+  let r;
+  try {
+    r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      redirect: "manual",
+      signal,
+    });
+  } catch (e) {
+    if (signal.aborted || ["TimeoutError", "AbortError"].includes(e?.name)) throw new Error("payment_rpc_timeout");
+    if (/redirect/i.test(e?.message ?? "")) throw new Error("payment_rpc_redirect");
+    throw new Error("payment_rpc_transport");
+  }
+  if (r.status >= 300 && r.status < 400) throw new Error("payment_rpc_redirect");
+  if (!r.ok) throw new Error(r.status === 429 ? "payment_rpc_rate_limited" : "payment_rpc_http");
+  let d;
+  try { d = await r.json(); } catch { throw new Error("payment_rpc_invalid_response"); }
+  if (!d || typeof d !== "object" || Array.isArray(d) || d.error || !Object.hasOwn(d, "result")) {
+    throw new Error("payment_rpc_invalid_response");
+  }
+  return d.result;
+}
+
+// Bounded read-only failover for pre-settlement eth_blockNumber.
+// Queries secondary only on primary failure or invalid/wrong-chain/stale/incoherent reply.
+export async function readPaymentChainBlock(network, primaryUrl, opts = {}) {
+  const expectedChainId = PAYMENT_CHAIN_IDS[network];
+  const nowFn = opts.now ?? Date.now;
+  const startedAt = nowFn();
+  if (!expectedChainId || typeof primaryUrl !== "string") {
+    return {
+      ok: false,
+      reason: "payment_rpc_chain_mismatch",
+      meta: {
+        rpc_role: "none",
+        rpc_failover_attempted: false,
+        rpc_failover_outcome: "failed",
+        rpc_final_failure_reason: "payment_rpc_chain_mismatch",
+        rpc_elapsed_ms: 0,
+      },
+    };
+  }
+  const sources = network === "eip155:8453"
+    ? [...new Set([primaryUrl, "https://mainnet.base.org"])]
+    : [primaryUrl];
+  const providerTimeoutMs = opts.providerTimeoutMs ?? PAYMENT_RPC_PROVIDER_TIMEOUT_MS;
+  const totalBudgetMs = opts.totalBudgetMs ?? PAYMENT_RPC_TOTAL_BUDGET_MS;
+  const deadline = startedAt + totalBudgetMs;
+  const lastObservedBlock = opts.lastObservedBlock ?? null;
+  const lastObservedAtMs = opts.lastObservedAtMs ?? null;
+  let primaryReason = null;
+  let lastReason = null;
+  let attempted = 0;
+
+  for (let i = 0; i < sources.length; i++) {
+    const url = sources[i];
+    const role = i === 0 ? "primary" : "secondary";
+    const provider = new URL(url).hostname;
+    const remaining = deadline - nowFn();
+    if (remaining <= 0) {
+      lastReason = "payment_rpc_budget_exceeded";
+      if (i === 0) primaryReason = lastReason;
+      break;
+    }
+    attempted++;
+    const signal = AbortSignal.timeout(Math.min(providerTimeoutMs, remaining));
+    try {
+      const [chainId, blockHex, latestBlock] = await Promise.all([
+        paymentRpcRead(url, "eth_chainId", [], signal),
+        paymentRpcRead(url, "eth_blockNumber", [], signal),
+        paymentRpcRead(url, "eth_getBlockByNumber", ["latest", false], signal),
+      ]);
+      if (typeof chainId !== "string" || chainId.toLowerCase() !== expectedChainId) {
+        throw new Error("payment_rpc_chain_mismatch");
+      }
+      if (typeof blockHex !== "string" || !CANONICAL_NONZERO_HEX.test(blockHex)) {
+        throw new Error("payment_rpc_invalid_block");
+      }
+      if (!latestBlock || typeof latestBlock !== "object"
+        || typeof latestBlock.number !== "string" || !CANONICAL_NONZERO_HEX.test(latestBlock.number)
+        || typeof latestBlock.timestamp !== "string" || !CANONICAL_NONZERO_HEX.test(latestBlock.timestamp)) {
+        throw new Error("payment_rpc_invalid_block");
+      }
+      const blockNum = BigInt(blockHex);
+      const latestNum = BigInt(latestBlock.number);
+      const drift = blockNum >= latestNum ? blockNum - latestNum : latestNum - blockNum;
+      if (drift > PAYMENT_BLOCK_DRIFT_TOLERANCE) {
+        throw new Error("payment_rpc_incoherent_block");
+      }
+      const nowSec = Math.floor(nowFn() / 1000);
+      const blockTs = Number(BigInt(latestBlock.timestamp));
+      const ageSec = nowSec - blockTs;
+      if (!Number.isFinite(blockTs) || ageSec > PAYMENT_BLOCK_MAX_AGE_SEC) {
+        throw new Error("payment_rpc_stale_block");
+      }
+      if (ageSec < -PAYMENT_BLOCK_MAX_FUTURE_SEC) {
+        throw new Error("payment_rpc_incoherent_block");
+      }
+      const effectiveBlock = blockNum <= latestNum ? blockNum : latestNum;
+      if (lastObservedBlock !== null) {
+        if (effectiveBlock + PAYMENT_BLOCK_REORG_TOLERANCE < lastObservedBlock) {
+          throw new Error("payment_rpc_stale_block");
+        }
+        if (lastObservedAtMs !== null) {
+          const elapsedSec = Math.max(0, (nowFn() - lastObservedAtMs) / 1000);
+          const maxAdvance = BigInt(Math.ceil(elapsedSec * 50)) + 10000n;
+          if (effectiveBlock > lastObservedBlock + maxAdvance) {
+            throw new Error("payment_rpc_incoherent_block");
+          }
+        }
+      }
+      return {
+        ok: true,
+        blockHex: "0x" + effectiveBlock.toString(16),
+        blockNum: effectiveBlock,
+        meta: {
+          rpc_role: role,
+          rpc_provider: provider,
+          rpc_failover_attempted: i > 0,
+          ...(i > 0 && primaryReason ? { rpc_failover_reason: primaryReason } : {}),
+          rpc_failover_outcome: i === 0 ? "primary_ok" : "secondary_ok",
+          rpc_elapsed_ms: Math.max(0, nowFn() - startedAt),
+        },
+      };
+    } catch (err) {
+      const reason = PAYMENT_RPC_REASONS.has(err?.message) ? err.message : "payment_rpc_transport";
+      if (i === 0) primaryReason = reason;
+      lastReason = reason;
+    }
+  }
+  const finalReason = lastReason ?? "payment_rpc_transport";
+  return {
+    ok: false,
+    reason: finalReason,
+    meta: {
+      rpc_role: "none",
+      rpc_failover_attempted: attempted > 1,
+      ...(primaryReason ? { rpc_failover_reason: primaryReason } : {}),
+      rpc_failover_outcome: "failed",
+      rpc_final_failure_reason: finalReason,
+      rpc_elapsed_ms: Math.max(0, nowFn() - startedAt),
+    },
+  };
+}
+
 // Read-only evidence RPC: bounded failover by complete snapshot, never by
 // combining receipts/finality from different providers. No payment retry.
 const optimismSources=["https://mainnet.optimism.io","https://optimism-rpc.publicnode.com","https://optimism.drpc.org/"];
+const OPTIMISM_PROVIDER_TIMEOUT_MS = 4500;
+const OPTIMISM_TOTAL_BUDGET_MS = 12000;
+const OPTIMISM_ROLES = ["primary", "secondary", "tertiary"];
+const OPTIMISM_INDETERMINATE_PRIORITY = {
+  transaction_not_found: 1,
+  transaction_not_finalized: 2,
+  canonical_block_mismatch: 3,
+  ambiguous_matching_transfers: 4,
+};
 async function optimismRead(url,method,params,signal){
   let r;
   try { r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params}),redirect:"manual",signal}); }
@@ -400,17 +580,28 @@ async function verdictAt([transaction, recipient, amount], url, signal) {
     optimismRead(url, "eth_getTransactionReceipt", [transaction], signal),
     optimismRead(url, "eth_getBlockByNumber", ["finalized", false], signal),
   ]);
-  if (chain !== "0xa") throw new Error("optimism_chain_mismatch");
-  if (!receipt || !finalized) return null;
+  if (typeof chain !== "string" || chain.toLowerCase() !== "0xa") throw new Error("optimism_chain_mismatch");
+  if (!finalized || typeof finalized !== "object" || typeof finalized.number !== "string" || !CANONICAL_NONZERO_HEX.test(finalized.number)) {
+    throw new Error("optimism_rpc_invalid_evidence");
+  }
+  if (receipt === null) return { unavailable: "transaction_not_found" };
+  if (typeof receipt !== "object") throw new Error("optimism_rpc_invalid_evidence");
   if (typeof receipt.transactionHash!=="string"||!hash.test(receipt.transactionHash)||
-      !/^0x[0-9a-f]+$/i.test(receipt.blockNumber??"")||!/^0x[0-9a-f]+$/i.test(finalized.number??"")||
+      typeof receipt.blockNumber!=="string"||!CANONICAL_NONZERO_HEX.test(receipt.blockNumber)||
       !hash.test(receipt.blockHash??"")||!["0x0","0x1"].includes(receipt.status)||
       !Array.isArray(receipt.logs)) throw new Error("optimism_rpc_invalid_evidence");
-  if (receipt.transactionHash.toLowerCase() !== transaction || BigInt(receipt.blockNumber)>BigInt(finalized.number)) return null;
+  if (receipt.transactionHash.toLowerCase() !== transaction) throw new Error("optimism_rpc_invalid_evidence");
+  if (BigInt(receipt.blockNumber) > BigInt(finalized.number)) return { unavailable: "transaction_not_finalized" };
   const block = await optimismRead(url, "eth_getBlockByNumber", [receipt.blockNumber, false], signal);
-  if (typeof block?.hash!=="string" || block.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return null;
+  if (!block || typeof block !== "object" || typeof block.hash !== "string" || !hash.test(block.hash)) {
+    throw new Error("optimism_rpc_invalid_evidence");
+  }
+  if (block.number !== undefined && (typeof block.number !== "string" || !CANONICAL_NONZERO_HEX.test(block.number) || BigInt(block.number) !== BigInt(receipt.blockNumber))) {
+    throw new Error("optimism_rpc_invalid_evidence");
+  }
+  if (block.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) return { unavailable: "canonical_block_mismatch" };
   const evidence = { transaction, block: Number(receipt.blockNumber), finalized_height: Number(finalized.number) };
-  if (receipt.status !== "0x1") return { status: "mismatch", reason: "transaction reverted", ...evidence };
+  if (receipt.status !== "0x1") return { verdict: { status: "mismatch", reason: "transaction reverted", ...evidence } };
   const matches = receipt.logs.filter((log) => !log.removed
     && typeof log.address === "string" && log.address.toLowerCase() === "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
     && (!log.blockHash || log.blockHash.toLowerCase() === receipt.blockHash.toLowerCase())
@@ -420,21 +611,83 @@ async function verdictAt([transaction, recipient, amount], url, signal) {
     && typeof log.topics[2] === "string" && log.topics[2].toLowerCase() === topic(recipient)
     && typeof log.data === "string" && /^0x[0-9a-f]+$/i.test(log.data)
     && BigInt(log.data) === BigInt(amount));
-  if (matches.length > 1) return null;
-  return matches.length === 1
-    ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
-    : { status: "mismatch", matching_events: 0, ...evidence };
+  if (matches.length > 1) return { unavailable: "ambiguous_matching_transfers", terminal: true };
+  return {
+    verdict: matches.length === 1
+      ? { status: "confirmed", matching_event: matches[0].logIndex, ...evidence }
+      : { status: "mismatch", matching_events: 0, ...evidence },
+  };
 }
 
 async function verdict(input){
-  let last;
-  for(const url of optimismSources){
-    try{
+  const startedAt = Date.now();
+  const deadline = startedAt + OPTIMISM_TOTAL_BUDGET_MS;
+  let lastRpcReason = null;
+  let primaryReason = null;
+  let bestIndeterminate = null;
+  let attempted = 0;
+
+  for (let i = 0; i < optimismSources.length; i++) {
+    const url = optimismSources[i];
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      lastRpcReason = lastRpcReason ?? "optimism_rpc_transport";
+      break;
+    }
+    attempted++;
+    try {
       // One shared deadline per provider, including the canonical block lookup.
-      return await verdictAt(input,url,AbortSignal.timeout(6000));
-    }catch(error){last=evidenceReason(error);}
+      const out = await verdictAt(input, url, AbortSignal.timeout(Math.min(OPTIMISM_PROVIDER_TIMEOUT_MS, remaining)));
+      if (out.verdict) {
+        return {
+          verdict: out.verdict,
+          meta: {
+            evidence_rpc_role: OPTIMISM_ROLES[i] ?? "secondary",
+            evidence_rpc_provider: new URL(url).hostname,
+            evidence_failover_attempted: i > 0,
+            ...(i > 0 && primaryReason ? { evidence_failover_reason: primaryReason } : {}),
+            evidence_failover_outcome: i === 0 ? "primary_ok" : "failover_ok",
+            evidence_elapsed_ms: Math.max(0, Date.now() - startedAt),
+          },
+        };
+      }
+      if (i === 0) primaryReason = out.unavailable;
+      if (!bestIndeterminate || OPTIMISM_INDETERMINATE_PRIORITY[out.unavailable] > OPTIMISM_INDETERMINATE_PRIORITY[bestIndeterminate]) {
+        bestIndeterminate = out.unavailable;
+      }
+      if (out.terminal) break;
+    } catch (error) {
+      const reason = evidenceReason(error);
+      if (i === 0) primaryReason = reason;
+      lastRpcReason = reason;
+    }
   }
-  throw new Error(last??"optimism_rpc_transport");
+  const elapsedMs = Math.max(0, Date.now() - startedAt);
+  if (bestIndeterminate) {
+    return {
+      verdict: null,
+      unavailableReason: bestIndeterminate,
+      meta: {
+        evidence_rpc_role: "none",
+        evidence_failover_attempted: attempted > 1,
+        ...(primaryReason ? { evidence_failover_reason: primaryReason } : {}),
+        evidence_failover_outcome: "indeterminate",
+        evidence_final_failure_reason: bestIndeterminate,
+        evidence_elapsed_ms: elapsedMs,
+      },
+    };
+  }
+  const finalReason = lastRpcReason ?? "optimism_rpc_transport";
+  const failure = new Error(finalReason);
+  failure.rpcMeta = {
+    evidence_rpc_role: "none",
+    evidence_failover_attempted: attempted > 1,
+    ...(primaryReason ? { evidence_failover_reason: primaryReason } : {}),
+    evidence_failover_outcome: "failed",
+    evidence_final_failure_reason: finalReason,
+    evidence_elapsed_ms: elapsedMs,
+  };
+  throw failure;
 }
 
 // Qualification is evidence-based and per request, not a persistent agent identity.
@@ -617,6 +870,14 @@ export class AegiPaymentJournal extends DurableObject {
     )`);
     // Additive migration: preserve every existing authorization, verdict and receipt.
     if(!this.sql.exec("PRAGMA table_info(calls)").toArray().some(c=>c.name==="facilitator_provider"))this.sql.exec("ALTER TABLE calls ADD COLUMN facilitator_provider TEXT NOT NULL DEFAULT 'existing'");
+    this.lastObservedBlock = null;
+    this.lastObservedBlockAtMs = null;
+    for (const row of this.sql.exec("SELECT first_block FROM calls ORDER BY rowid DESC LIMIT 20").toArray()) {
+      if (typeof row.first_block === "string" && CANONICAL_NONZERO_HEX.test(row.first_block)) {
+        const n = BigInt(row.first_block);
+        if (this.lastObservedBlock === null || n > this.lastObservedBlock) this.lastObservedBlock = n;
+      }
+    }
   }
 
   // Private keyed commitment, never an externally computable IBAN fingerprint.
@@ -903,16 +1164,43 @@ export class AegiPaymentJournal extends DurableObject {
       return challenge(facilitatorReason==="unknown_or_unclassified"?"Payment not accepted":facilitatorReason);
     }
     audit(request, "payment_verified", { network });
-    let result;
-    try { result = pilot ? await evaluatePilot(path,body) : guard ? guardResult : direct ? directResult : await verdict(input); }
-    catch (error) { const reason=evidenceReason(error); audit(request, "transfer_evidence_unavailable", { reason }); return reply(503,{status:"indeterminate",reason,settlement_started:false}); }
-    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable", settlement_started:false }); }
-    audit(request, "verification_result_ready", { verdict: result.status });
+    let result, evidenceMeta = {};
+    try {
+      if (pilot) result = await evaluatePilot(path, body);
+      else if (guard) result = guardResult;
+      else if (direct) result = directResult;
+      else {
+        const evaluated = await verdict(input);
+        evidenceMeta = evaluated.meta ?? {};
+        if (!evaluated.verdict) {
+          const reason = evaluated.unavailableReason ?? "transfer evidence unavailable";
+          audit(request, "transfer_evidence_unavailable", { reason, ...evidenceMeta });
+          return reply(503, { status: "indeterminate", reason, settlement_started: false });
+        }
+        result = evaluated.verdict;
+      }
+    } catch (error) {
+      const reason = evidenceReason(error);
+      audit(request, "transfer_evidence_unavailable", { reason, ...(error?.rpcMeta ?? {}) });
+      return reply(503, { status: "indeterminate", reason, settlement_started: false });
+    }
+    if (!result) { audit(request, "transfer_evidence_unavailable", { reason: "not_found_or_not_finalized" }); return reply(503, { status: "indeterminate", reason: "transfer evidence unavailable", settlement_started: false }); }
+    audit(request, "verification_result_ready", { verdict: result.status, ...evidenceMeta });
 
     const paymentId = [authorization.from.toLowerCase(), authorization.nonce.toLowerCase()].join(":");
-    let firstBlock;
-    try{firstBlock=await rpc("eth_blockNumber",[],paymentRpc);if(!/^0x[0-9a-f]+$/i.test(firstBlock??""))throw Error("missing block");}
-    catch{audit(request,"payment_request_failed",{reason:"payment_chain_block_unavailable"});return reply(503,{status:"indeterminate",reason:"payment_chain_block_unavailable",settlement_started:false});}
+    const blockCheck = await readPaymentChainBlock(network, paymentRpc, {
+      lastObservedBlock: this.lastObservedBlock,
+      lastObservedAtMs: this.lastObservedBlockAtMs,
+    });
+    if (!blockCheck.ok) {
+      audit(request, "payment_request_failed", { reason: "payment_chain_block_unavailable", ...blockCheck.meta });
+      return reply(503, { status: "indeterminate", reason: "payment_chain_block_unavailable", settlement_started: false });
+    }
+    const firstBlock = blockCheck.blockHex;
+    if (this.lastObservedBlock === null || blockCheck.blockNum > this.lastObservedBlock) {
+      this.lastObservedBlock = blockCheck.blockNum;
+    }
+    this.lastObservedBlockAtMs = Date.now();
     if(guard){
       const checkedAtMs=Date.now();
       const fresh=await evaluateHostedGuard(body,this.guardEnv,checkedAtMs);
@@ -932,7 +1220,7 @@ export class AegiPaymentJournal extends DurableObject {
 
     // Commit the reservation before requesting an irreversible settlement.
     await this.ctx.storage.sync();
-    audit(request, "settlement_started",{facilitator_provider:provider});
+    audit(request, "settlement_started",{facilitator_provider:provider,...blockCheck.meta});
     let settled;
     try { settled = transport?await transport.settle(proof):await post(facilitator + "/settle", payment); }
     catch (error) { audit(request, "settlement_failed", { reason: "facilitator_response_unavailable", uncertain: true }); throw error; }

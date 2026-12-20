@@ -1,0 +1,612 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { DatabaseSync } from "node:sqlite";
+import { Buffer } from "node:buffer";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "cloudflare:workers") {
+      return {
+        url: "data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env;}}",
+        shortCircuit: true,
+      };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { verifyTransfer, AegiPaymentJournal, readPaymentChainBlock } = await import("../x402-worker.mjs");
+
+const origin = "https://aegi-integrations.malglaivecyril.workers.dev";
+const network = "eip155:8453";
+const asset = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const payTo = "0x" + "1".repeat(40);
+const payer = "0x" + "3".repeat(40);
+const recipient = "0x" + "7".repeat(40);
+const opUsdc = "0x0b2c639c533813f4aa9d7837caf62653d097ff85";
+const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const hash = (c) => "0x" + c.repeat(64);
+const batch = { records: [{ id: "rpc-test-1" }], requiredFields: ["id"] };
+const txHash = hash("5");
+const opBlockHash = hash("6");
+const opTransferBody = { transaction: txHash, recipient, amount: "1000000" };
+const fakeSecretSig = "0x" + "de".repeat(65);
+
+const freshTsHex = (offsetSec = 0) => "0x" + Math.floor(Date.now() / 1000 + offsetSec).toString(16);
+
+function makeSql(db) {
+  return {
+    exec(sql, ...params) {
+      const stmt = db.prepare(sql);
+      if (/^\s*(SELECT|PRAGMA)/i.test(sql) || /\bRETURNING\b/i.test(sql)) {
+        const rows = stmt.all(...params);
+        return {
+          toArray: () => rows,
+          one: () => {
+            if (rows.length !== 1) throw Error("expected one");
+            return rows[0];
+          },
+        };
+      }
+      stmt.run(...params);
+      return { toArray: () => [] };
+    },
+  };
+}
+
+function makeHarness(extraEnv = {}) {
+  const db = new DatabaseSync(":memory:");
+  const logs = [];
+  const origLog = console.log;
+  const origFetch = globalThis.fetch;
+  console.log = (...args) => {
+    const line = args.join(" ");
+    try { logs.push(JSON.parse(line)); } catch { logs.push({ raw: line }); }
+  };
+  let instance;
+  const env = {
+    AEGI_ENABLE_MAINNET_SETTLEMENT: "1",
+    AEGI_PROD_RECIPIENT: payTo,
+    ...extraEnv,
+    AEGI_PAYMENT_JOURNAL: {
+      getByName() {
+        return {
+          fetch(req) {
+            if (!instance) {
+              const ctx = { storage: { sql: makeSql(db), sync: async () => {} }, waitUntil: () => {} };
+              instance = new AegiPaymentJournal(ctx, env);
+            }
+            return instance.fetch(req);
+          },
+        };
+      },
+    },
+  };
+  return {
+    db,
+    env,
+    logs,
+    close() {
+      globalThis.fetch = origFetch;
+      console.log = origLog;
+      db.close();
+    },
+  };
+}
+
+function makeProof({ path = "/validate-json", nonce = "2" } = {}) {
+  return {
+    x402Version: 2,
+    resource: { url: origin + path },
+    accepted: { scheme: "exact", network, asset, amount: "10000", payTo },
+    payload: {
+      signature: fakeSecretSig,
+      authorization: {
+        from: payer,
+        to: payTo,
+        value: "10000",
+        validAfter: "0",
+        validBefore: String(Math.floor(Date.now() / 1000) + 300),
+        nonce: hash(nonce),
+      },
+    },
+  };
+}
+
+const b64 = (obj) => Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
+const postReq = (path, body, proof, extraHeaders = {}) => new Request(origin + path, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    ...(proof ? { "PAYMENT-SIGNATURE": b64(proof) } : {}),
+    ...extraHeaders,
+  },
+  body: JSON.stringify(body),
+});
+
+function healthyBaseRpc(data, { chainId = "0x2105", block = "0x457e49b", latestNumber = block, tsOffsetSec = 0 } = {}) {
+  if (data.method === "eth_chainId") return Response.json({ jsonrpc: "2.0", id: 1, result: chainId });
+  if (data.method === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: block });
+  if (data.method === "eth_getBlockByNumber" && data.params?.[0] === "latest") {
+    return Response.json({ jsonrpc: "2.0", id: 1, result: { number: latestNumber, timestamp: freshTsHex(tsOffsetSec) } });
+  }
+  return null;
+}
+
+function healthyOptimismRpc(data, { receiptBlock = "0x10", finalizedBlock = "0x20", receipt = undefined, blockHash = opBlockHash } = {}) {
+  if (data.method === "eth_chainId") return Response.json({ jsonrpc: "2.0", id: 1, result: "0xa" });
+  if (data.method === "eth_getTransactionReceipt") {
+    const r = receipt !== undefined ? receipt : {
+      transactionHash: txHash,
+      blockHash,
+      blockNumber: receiptBlock,
+      status: "0x1",
+      logs: [{
+        removed: false,
+        address: opUsdc,
+        blockHash,
+        transactionHash: txHash,
+        topics: [transferTopic, hash("9"), "0x" + "0".repeat(24) + recipient.slice(2)],
+        data: "0xf4240",
+        logIndex: "0x0",
+      }],
+    };
+    return Response.json({ jsonrpc: "2.0", id: 1, result: r });
+  }
+  if (data.method === "eth_getBlockByNumber") {
+    if (data.params?.[0] === "finalized") return Response.json({ jsonrpc: "2.0", id: 1, result: { number: finalizedBlock, hash: hash("a") } });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: { number: receiptBlock, hash: blockHash } });
+  }
+  return null;
+}
+
+function assertNoSecretsInLogs(logs) {
+  const joined = JSON.stringify(logs);
+  assert.ok(!joined.includes(fakeSecretSig), "signature leaked into logs");
+  assert.ok(!joined.includes("PAYMENT-SIGNATURE"), "signature header leaked into logs");
+}
+
+// Scenario 1: Primary RPC available -> secondary MUST NOT be called.
+test("1. Primary Base RPC available: settles once, never calls secondary, logs primary_ok", async () => {
+  const h = makeHarness();
+  let primaryCalls = 0, secondaryCalls = 0, settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com") { primaryCalls++; return healthyBaseRpc(data); }
+      if (url === "https://mainnet.base.org") { secondaryCalls++; throw Error("secondary must not be called"); }
+      throw Error("unexpected url " + url);
+    };
+    const res = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get("PAYMENT-RESPONSE"));
+    assert.equal(primaryCalls, 3);
+    assert.equal(secondaryCalls, 0);
+    assert.equal(settleCalls, 1);
+    const started = h.logs.find(l => l.stage === "settlement_started");
+    assert.equal(started.rpc_role, "primary");
+    assert.equal(started.rpc_provider, "base-rpc.publicnode.com");
+    assert.equal(started.rpc_failover_attempted, false);
+    assert.equal(started.rpc_failover_outcome, "primary_ok");
+    assert.equal(typeof started.rpc_elapsed_ms, "number");
+    assertNoSecretsInLogs(h.logs);
+  } finally { h.close(); }
+});
+
+// Scenario 2: Primary RPC unavailable (503/429), secondary available -> fails over, settles once.
+test("2. Primary Base RPC unavailable (503 & 429), secondary available: fails over and settles once", async () => {
+  for (const [status, expectedReason] of [[503, "payment_rpc_http"], [429, "payment_rpc_rate_limited"]]) {
+    const h = makeHarness();
+    let primaryCalls = 0, secondaryCalls = 0, settleCalls = 0;
+    try {
+      globalThis.fetch = async (url, o) => {
+        if (url.endsWith("/verify")) return Response.json({ isValid: true });
+        if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+        const data = JSON.parse(o.body);
+        if (url === "https://base-rpc.publicnode.com") { primaryCalls++; return new Response("upstream down", { status }); }
+        if (url === "https://mainnet.base.org") { secondaryCalls++; return healthyBaseRpc(data); }
+        throw Error("unexpected url " + url);
+      };
+      const res = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+      assert.equal(res.status, 200);
+      assert.ok(primaryCalls >= 1);
+      assert.equal(secondaryCalls, 3);
+      assert.equal(settleCalls, 1);
+      const started = h.logs.find(l => l.stage === "settlement_started");
+      assert.equal(started.rpc_role, "secondary");
+      assert.equal(started.rpc_provider, "mainnet.base.org");
+      assert.equal(started.rpc_failover_attempted, true);
+      assert.equal(started.rpc_failover_reason, expectedReason);
+      assert.equal(started.rpc_failover_outcome, "secondary_ok");
+      assertNoSecretsInLogs(h.logs);
+    } finally { h.close(); }
+  }
+});
+
+// Scenario 3: Primary RPC timeout -> strict timeout aborts primary, fails over within global budget.
+test("3. Primary Base RPC timeout: aborts cleanly and fails over to secondary within budget", async () => {
+  const origFetch = globalThis.fetch;
+  let primaryAborted = false, secondaryCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url === "https://base-rpc.publicnode.com") {
+        return new Promise((_, reject) => {
+          o.signal.addEventListener("abort", () => { primaryAborted = true; reject(Object.assign(new Error("aborted"), { name: "AbortError" })); });
+        });
+      }
+      if (url === "https://mainnet.base.org") {
+        secondaryCalls++;
+        return healthyBaseRpc(JSON.parse(o.body));
+      }
+      throw Error("unexpected " + url);
+    };
+    const t0 = Date.now();
+    const res = await readPaymentChainBlock(network, "https://base-rpc.publicnode.com", {
+      providerTimeoutMs: 80,
+      totalBudgetMs: 500,
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(res.ok, true);
+    assert.equal(primaryAborted, true);
+    assert.equal(secondaryCalls, 3);
+    assert.equal(res.meta.rpc_role, "secondary");
+    assert.equal(res.meta.rpc_failover_attempted, true);
+    assert.equal(res.meta.rpc_failover_reason, "payment_rpc_timeout");
+    assert.equal(res.meta.rpc_failover_outcome, "secondary_ok");
+    assert.ok(elapsed < 450, "must complete well within global budget");
+  } finally { globalThis.fetch = origFetch; }
+
+  // End-to-end verifyTransfer with primary throwing TimeoutError -> settles once via secondary
+  const h = makeHarness();
+  let settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      if (url === "https://base-rpc.publicnode.com") {
+        throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+      }
+      if (url === "https://mainnet.base.org") return healthyBaseRpc(JSON.parse(o.body));
+      throw Error("unexpected " + url);
+    };
+    const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+    assert.equal(r.status, 200);
+    assert.equal(settleCalls, 1);
+    const started = h.logs.find(l => l.stage === "settlement_started");
+    assert.equal(started.rpc_failover_reason, "payment_rpc_timeout");
+    assert.equal(started.rpc_failover_outcome, "secondary_ok");
+  } finally { h.close(); }
+});
+
+// Scenario 4: Malformed RPC response (bad JSON, JSON-RPC error, redirect, non-hex block).
+test("4. Malformed Base RPC response: triggers failover; fails closed if all malformed", async () => {
+  const malformedReplies = [
+    () => new Response("<html>502 Bad Gateway</html>", { status: 200 }),
+    () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "internal" } }),
+    () => Response.json({ jsonrpc: "2.0", id: 1 }),
+    () => new Response(null, { status: 302, headers: { Location: "https://evil.invalid/rpc" } }),
+    (data) => data.method === "eth_blockNumber" ? Response.json({ jsonrpc: "2.0", id: 1, result: "not-a-hex" }) : healthyBaseRpc(data),
+  ];
+  for (const makeBad of malformedReplies) {
+    const h = makeHarness();
+    let settleCalls = 0;
+    try {
+      globalThis.fetch = async (url, o) => {
+        if (url.endsWith("/verify")) return Response.json({ isValid: true });
+        if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+        const data = JSON.parse(o.body);
+        if (url === "https://base-rpc.publicnode.com") return makeBad(data);
+        if (url === "https://mainnet.base.org") return healthyBaseRpc(data);
+        throw Error("unexpected " + url);
+      };
+      const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+      assert.equal(r.status, 200);
+      assert.equal(settleCalls, 1);
+      const started = h.logs.find(l => l.stage === "settlement_started");
+      assert.equal(started.rpc_role, "secondary");
+      assert.equal(started.rpc_failover_attempted, true);
+    } finally { h.close(); }
+  }
+});
+
+// Scenario 5: Response from wrong network (e.g. Ethereum 0x1 or Base Sepolia 0x14a34).
+test("5. Wrong chain ID on Base RPC: fails over to valid Base Mainnet 0x2105; fails closed if all wrong", async () => {
+  // Primary returns Ethereum Mainnet (0x1), secondary returns Base Mainnet (0x2105)
+  const h1 = makeHarness();
+  let settles1 = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settles1++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data, { chainId: "0x1" });
+      if (url === "https://mainnet.base.org") return healthyBaseRpc(data, { chainId: "0x2105" });
+      throw Error("unexpected " + url);
+    };
+    const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h1.env);
+    assert.equal(r.status, 200);
+    assert.equal(settles1, 1);
+    const started = h1.logs.find(l => l.stage === "settlement_started");
+    assert.equal(started.rpc_failover_reason, "payment_rpc_chain_mismatch");
+    assert.equal(started.rpc_role, "secondary");
+  } finally { h1.close(); }
+
+  // Both providers return wrong chain ID -> fail-closed 503, zero settlement, zero DO reservation
+  const h2 = makeHarness();
+  let settles2 = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settles2++; throw Error("must not settle on wrong chain"); }
+      return healthyBaseRpc(JSON.parse(o.body), { chainId: "0x14a34" });
+    };
+    const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h2.env);
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { status: "indeterminate", reason: "payment_chain_block_unavailable", settlement_started: false });
+    assert.equal(settles2, 0);
+    assert.equal(h2.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+    const failed = h2.logs.find(l => l.stage === "payment_request_failed");
+    assert.equal(failed.rpc_final_failure_reason, "payment_rpc_chain_mismatch");
+  } finally { h2.close(); }
+});
+
+// Scenario 6: Incoherent or stale/obsolete block number (stale timestamp, height drift, zero block, monotonic regression).
+test("6. Incoherent or obsolete block number: rejected and failed over; fails closed when no fresh coherent source exists", async () => {
+  const cases = [
+    ["stale timestamp (-600s)", { tsOffsetSec: -600 }, "payment_rpc_stale_block"],
+    ["future timestamp (+300s)", { tsOffsetSec: 300 }, "payment_rpc_incoherent_block"],
+    ["drift between eth_blockNumber and latest.number", { block: "0x457e49b", latestNumber: "0x457e400" }, "payment_rpc_incoherent_block"],
+    ["zero block 0x0", { block: "0x0" }, "payment_rpc_invalid_block"],
+  ];
+  for (const [label, badOpts, expectedReason] of cases) {
+    const h = makeHarness();
+    let settleCalls = 0;
+    try {
+      globalThis.fetch = async (url, o) => {
+        if (url.endsWith("/verify")) return Response.json({ isValid: true });
+        if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+        const data = JSON.parse(o.body);
+        if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data, badOpts);
+        if (url === "https://mainnet.base.org") return healthyBaseRpc(data);
+        throw Error("unexpected " + url);
+      };
+      const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+      assert.equal(r.status, 200, label);
+      assert.equal(settleCalls, 1, label);
+      const started = h.logs.find(l => l.stage === "settlement_started");
+      assert.equal(started.rpc_role, "secondary", label);
+      assert.equal(started.rpc_failover_reason, expectedReason, label);
+    } finally { h.close(); }
+  }
+
+  // Monotonic regression against previously observed block in AegiPaymentJournal
+  const h = makeHarness();
+  let callIndex = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) return Response.json({ success: true, network, transaction: hash(callIndex === 1 ? "9" : "a") });
+      const data = JSON.parse(o.body);
+      if (callIndex === 1) {
+        return healthyBaseRpc(data, { block: "0x457e500" });
+      }
+      // Second call: primary regresses by 100 blocks (beyond 16-block tolerance), secondary stays fresh at 0x457e505
+      if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data, { block: "0x457e49c" });
+      if (url === "https://mainnet.base.org") return healthyBaseRpc(data, { block: "0x457e505" });
+      throw Error("unexpected " + url);
+    };
+    callIndex = 1;
+    assert.equal((await verifyTransfer(postReq("/validate-json", batch, makeProof({ nonce: "1" })), h.env)).status, 200);
+    callIndex = 2;
+    const r2 = await verifyTransfer(postReq("/validate-json", batch, makeProof({ nonce: "2" })), h.env);
+    assert.equal(r2.status, 200);
+    const started2 = h.logs.filter(l => l.stage === "settlement_started")[1];
+    assert.equal(started2.rpc_role, "secondary");
+    assert.equal(started2.rpc_failover_reason, "payment_rpc_stale_block");
+  } finally { h.close(); }
+});
+
+// Scenario 7: All Base RPCs unavailable -> fail-closed 503, zero settlement, zero DO reservation.
+test("7. All Base RPCs unavailable: fail-closed 503 payment_chain_block_unavailable, zero settlement", async () => {
+  const h = makeHarness();
+  let primaryCalls = 0, secondaryCalls = 0, settleCalls = 0;
+  try {
+    globalThis.fetch = async (url) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; throw Error("must not settle"); }
+      if (url === "https://base-rpc.publicnode.com") { primaryCalls++; return new Response("503", { status: 503 }); }
+      if (url === "https://mainnet.base.org") { secondaryCalls++; return new Response("429", { status: 429 }); }
+      throw Error("unexpected " + url);
+    };
+    const r = await verifyTransfer(postReq("/validate-json", batch, makeProof()), h.env);
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { status: "indeterminate", reason: "payment_chain_block_unavailable", settlement_started: false });
+    assert.ok(primaryCalls >= 1);
+    assert.ok(secondaryCalls >= 1);
+    assert.equal(settleCalls, 0);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+    const failed = h.logs.find(l => l.stage === "payment_request_failed");
+    assert.equal(failed.reason, "payment_chain_block_unavailable");
+    assert.equal(failed.rpc_role, "none");
+    assert.equal(failed.rpc_failover_attempted, true);
+    assert.equal(failed.rpc_failover_reason, "payment_rpc_http");
+    assert.equal(failed.rpc_failover_outcome, "failed");
+    assert.equal(failed.rpc_final_failure_reason, "payment_rpc_rate_limited");
+    assertNoSecretsInLogs(h.logs);
+  } finally { h.close(); }
+});
+
+// Scenario 8: Nonexistent Optimism transaction -> distinct transaction_not_found, 503, zero settlement.
+test("8. Optimism nonexistent transaction: returns distinct 503 transaction_not_found without settling", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  const seenOptimismHosts = new Set();
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; throw Error("must not settle"); }
+      seenOptimismHosts.add(new URL(url).hostname);
+      return healthyOptimismRpc(JSON.parse(o.body), { receipt: null });
+    };
+    const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h.env);
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { status: "indeterminate", reason: "transaction_not_found", settlement_started: false });
+    assert.equal(settleCalls, 0);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+    assert.equal(seenOptimismHosts.size, 3);
+    const ev = h.logs.find(l => l.stage === "transfer_evidence_unavailable");
+    assert.equal(ev.reason, "transaction_not_found");
+    assert.equal(ev.evidence_final_failure_reason, "transaction_not_found");
+    assertNoSecretsInLogs(h.logs);
+  } finally { h.close(); }
+});
+
+// Scenario 9: Unfinalized Optimism transaction -> distinct transaction_not_finalized, finality preserved; lagging primary recovers via secondary.
+test("9. Optimism unfinalized transaction: returns distinct 503 transaction_not_finalized without settling; lagging primary fails over", async () => {
+  // All providers report receipt.blockNumber (0x25) > finalized.number (0x20) -> MUST NOT settle
+  const h1 = makeHarness();
+  let settles1 = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settles1++; throw Error("must not settle unfinalized tx"); }
+      return healthyOptimismRpc(JSON.parse(o.body), { receiptBlock: "0x25", finalizedBlock: "0x20" });
+    };
+    const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h1.env);
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { status: "indeterminate", reason: "transaction_not_finalized", settlement_started: false });
+    assert.equal(settles1, 0);
+    assert.equal(h1.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+  } finally { h1.close(); }
+
+  // Provider 1 lags on finalized (0x15 < 0x20), Provider 2 has finalized (0x25 >= 0x20) -> no unjustified refusal
+  const h2 = makeHarness();
+  let settles2 = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settles2++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data);
+      if (url === "https://mainnet.optimism.io") return healthyOptimismRpc(data, { receiptBlock: "0x20", finalizedBlock: "0x15" });
+      if (url === "https://optimism-rpc.publicnode.com") return healthyOptimismRpc(data, { receiptBlock: "0x20", finalizedBlock: "0x25" });
+      throw Error("unexpected " + url);
+    };
+    const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h2.env);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).status, "confirmed");
+    assert.equal(settles2, 1);
+    const ready = h2.logs.find(l => l.stage === "verification_result_ready");
+    assert.equal(ready.evidence_rpc_role, "secondary");
+    assert.equal(ready.evidence_failover_reason, "transaction_not_finalized");
+    assert.equal(ready.evidence_failover_outcome, "failover_ok");
+  } finally { h2.close(); }
+});
+
+// Scenario 10: Valid and finalized Optimism transaction (plus failover when primary returns null finalized).
+test("10. Valid and finalized Optimism transaction: confirms and settles once (including failover on null finalized)", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com") return healthyBaseRpc(data);
+      if (url === "https://mainnet.optimism.io") {
+        if (data.method === "eth_getBlockByNumber" && data.params?.[0] === "finalized") {
+          return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+        }
+        return healthyOptimismRpc(data);
+      }
+      if (url === "https://optimism-rpc.publicnode.com") return healthyOptimismRpc(data);
+      throw Error("unexpected " + url);
+    };
+    const r = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer" })), h.env);
+    assert.equal(r.status, 200);
+    const body = await r.json();
+    assert.equal(body.status, "confirmed");
+    assert.equal(body.transaction, txHash);
+    assert.equal(body.block, 16);
+    assert.equal(body.finalized_height, 32);
+    assert.equal(settleCalls, 1);
+    const ready = h.logs.find(l => l.stage === "verification_result_ready");
+    assert.equal(ready.evidence_rpc_role, "secondary");
+    assert.equal(ready.evidence_failover_reason, "optimism_rpc_invalid_evidence");
+    assert.equal(ready.evidence_failover_outcome, "failover_ok");
+  } finally { h.close(); }
+});
+
+// Scenario 11: Replay of an already-settled proof -> recovered 200, zero new settle/verify/RPC; alt key -> 409.
+test("11. Replay of already-settled proof: recovers without second debit, verify, or Base RPC call", async () => {
+  const h = makeHarness();
+  let verifyCalls = 0, settleCalls = 0, baseRpcCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) { verifyCalls++; return Response.json({ isValid: true }); }
+      if (url.endsWith("/settle")) { settleCalls++; return Response.json({ success: true, network, transaction: hash("9") }); }
+      baseRpcCalls++;
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+    const p = makeProof({ nonce: "b" });
+    const first = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(first.status, 200);
+    const originalReceipt = first.headers.get("PAYMENT-RESPONSE");
+    assert.ok(originalReceipt);
+
+    const replay = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).recovered, true);
+    assert.equal(replay.headers.get("PAYMENT-RESPONSE"), originalReceipt);
+
+    const altKey = await verifyTransfer(postReq("/validate-json", batch, p, { "Idempotency-Key": "e".repeat(64) }), h.env);
+    assert.equal(altKey.status, 409);
+    assert.equal((await altKey.json()).status, "authorization_already_reserved");
+
+    assert.equal(verifyCalls, 1);
+    assert.equal(settleCalls, 1);
+    assert.equal(baseRpcCalls, 3);
+  } finally { h.close(); }
+});
+
+// Scenario 12: Uncertain settlement -> never retries debit on replay even when RPC failover occurred.
+test("12. Uncertain settlement: never triggers a second debit attempt on retry", async () => {
+  const h = makeHarness();
+  let settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) { settleCalls++; throw new Error("facilitator_timeout"); }
+      const data = JSON.parse(o.body);
+      if (url === "https://base-rpc.publicnode.com") {
+        // Primary Base RPC fails during pre-settlement (triggers failover to secondary) and during recover()
+        return new Response("down", { status: 503 });
+      }
+      if (url === "https://mainnet.base.org") {
+        const base = healthyBaseRpc(data);
+        if (base) return base;
+        if (data.method === "eth_getBlockByNumber" && data.params?.[0] === "finalized") {
+          return Response.json({ jsonrpc: "2.0", id: 1, result: { number: "0x457e49b" } });
+        }
+        if (data.method === "eth_getLogs") return Response.json({ jsonrpc: "2.0", id: 1, result: [] });
+      }
+      throw Error("unexpected " + url);
+    };
+    const p = makeProof({ nonce: "c" });
+    const first = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(first.status, 503);
+    assert.equal(settleCalls, 1);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 1);
+    assert.equal(h.db.prepare("SELECT settlement FROM calls").get().settlement, null);
+
+    // Retry with same proof must run read-only recover() and return 409 without calling /settle again
+    const retry = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(retry.status, 409);
+    assert.deepEqual(await retry.json(), { status: "settlement_pending_review" });
+    assert.equal(settleCalls, 1);
+    assertNoSecretsInLogs(h.logs);
+  } finally { h.close(); }
+});

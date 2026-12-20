@@ -16,6 +16,8 @@ const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:payTo,CDP_API_
 const reqs={network,asset,payTo,amount:"10000",scheme:"exact",maxTimeoutSeconds:60,extra:{name:"USD Coin",version:"2"}};
 const batch={records:[{id:"synthetic"}],requiredFields:["id"]};
 const hash=x=>"0x"+x.repeat(64);
+const freshTs=()=>"0x"+Math.floor(Date.now()/1000).toString(16);
+const baseRpcReply=(data,block="0x100")=>data.method==="eth_chainId"?Response.json({result:"0x2105"}):data.method==="eth_blockNumber"?Response.json({result:block}):data.method==="eth_getBlockByNumber"&&data.params?.[0]==="latest"?Response.json({result:{number:block,timestamp:freshTs()}}):null;
 const proof=(path="/validate-json",nonce="3")=>({x402Version:2,accepted:reqs,resource:{url:origin+path},payload:{authorization:{from:payer,to:payTo,value:"10000",nonce:hash(nonce)},signature:"synthetic-authorization"},extensions:{bazaar:{untrusted:true}}});
 const base={network,path:"/validate-json",ingress:"http",requestUrl:origin+"/validate-json"};
 test("operator route policy supports both services, leaves PayAI default, and gates other ingress",()=>{
@@ -77,7 +79,7 @@ test("real journal persists provider before settle, same proof recovers; alterna
     assert.equal(row.facilitator_provider,"cdp");assert.equal(row.settlement,null);assert.ok(j.syncs()>0);
     return Response.json({success:true,network,transaction:hash("4")});
    }
-   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+   const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   const p=proof();
   const first=await verifyTransfer(request(p),j.env);assert.equal(first.status,200);assert.ok(first.headers.get("PAYMENT-RESPONSE"));
@@ -95,10 +97,10 @@ test("uncertain CDP settlement is not retried on replay even after disabling CDP
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     settles++;throw Error("timeout");
    }
-   const method=JSON.parse(o.body).method;
-   if(method==="eth_blockNumber")return Response.json({result:"0x100"});
-   if(method==="eth_getBlockByNumber")return Response.json({result:{number:"0x100"}});
-   if(method==="eth_getLogs")return Response.json({result:[]});
+   const data=JSON.parse(o.body);
+   const base=baseRpcReply(data);if(base)return base;
+   if(data.method==="eth_getBlockByNumber")return Response.json({result:{number:"0x100"}});
+   if(data.method==="eth_getLogs")return Response.json({result:[]});
    throw Error("unexpected");
   };
   const p=proof();
@@ -136,7 +138,7 @@ test("Verify Transfer uses the same durable journal and CDP route without changi
     settles++;assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"cdp");
     return Response.json({success:true,network,transaction:hash("8")});
    }
-   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   if(url==="https://base-rpc.publicnode.com"){const base=baseRpcReply(data);if(base)return base;}
    assert.equal(url,"https://mainnet.optimism.io");
    if(data.method==="eth_chainId")return Response.json({result:"0xa"});
    if(data.method==="eth_getTransactionReceipt")return Response.json({result:{transactionHash:tx,blockHash,blockNumber:"0x10",status:"0x1",logs:[{address:"0x0b2c639c533813f4aa9d7837caf62653d097ff85",topics:["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",hash("9"),"0x"+"0".repeat(24)+recipient.slice(2)],data:"0xf4240",logIndex:"0x0"}]}});
@@ -156,7 +158,7 @@ test("concurrent authorization with different request keys can reserve and settl
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     settles++;return Response.json({success:true,network,transaction:hash("b")});
    }
-   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+   const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   const p=proof("/validate-json","c");
   const both=await Promise.all([verifyTransfer(request(p,batch,"d".repeat(64)),j.env),verifyTransfer(request(p,batch,"e".repeat(64)),j.env)]);
@@ -172,7 +174,7 @@ test("flags absent preserves existing PayAI transport and does not require CDP s
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     settles++;return Response.json({success:true,network,transaction:hash("f")});
    }
-   assert.ok(!url.includes("coinbase"));assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+   assert.ok(!url.includes("coinbase"));const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   assert.equal((await verifyTransfer(request(proof()),j.env)).status,200);
   assert.equal(settles,1);assert.equal(j.db.prepare("SELECT facilitator_provider FROM calls").get().facilitator_provider,"existing");
@@ -189,7 +191,7 @@ test("Optimism read-only failover uses a complete second snapshot after rate lim
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     settles++;return Response.json({success:true,network,transaction:hash("8")});
    }
-   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   if(url==="https://base-rpc.publicnode.com"){const base=baseRpcReply(data);if(base)return base;}
    if(url==="https://mainnet.optimism.io")return new Response("",{status:429});
    assert.equal(url,"https://optimism-rpc.publicnode.com");fallbackMethods.push(data.method);
    if(data.method==="eth_chainId")return Response.json({result:"0xa"});
@@ -213,7 +215,7 @@ test("Optimism read-only failover uses third provider after rate limit and recei
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     settles++;return Response.json({success:true,network,transaction:hash("8")});
    }
-   if(data.method==="eth_blockNumber")return Response.json({result:"0x100"});
+   if(url==="https://base-rpc.publicnode.com"){const base=baseRpcReply(data);if(base)return base;}
    if(url==="https://mainnet.optimism.io")return new Response("",{status:429});
    if(url==="https://optimism-rpc.publicnode.com"){if(data.method==="eth_getTransactionReceipt")return new Response("",{status:400});return Response.json({result:data.method==="eth_chainId"?"0xa":{number:"0x20"}});}
    assert.equal(url,"https://optimism.drpc.org/");fallbackMethods.push(data.method);
@@ -280,7 +282,7 @@ test("Mainnet CDP cap counts reservations even when settlement is uncertain; sub
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     legacySettles++;return Response.json({success:true,network,transaction:hash("f")});
    }
-   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+   const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   assert.equal((await verifyTransfer(request(proof("/validate-json","c")),j.env)).status,503);
   assert.equal((await verifyTransfer(request(proof("/validate-json","d")),j.env)).status,200);
@@ -299,7 +301,7 @@ test("Concurrent different authorizations cannot exceed CDP cap",async()=>{
     if(url.endsWith("/verify"))return Response.json({isValid:true});
     legacySettles++;return Response.json({success:true,network,transaction:hash("b")});
    }
-   assert.equal(JSON.parse(o.body).method,"eth_blockNumber");return Response.json({result:"0x100"});
+   const r=baseRpcReply(JSON.parse(o.body));assert.ok(r);return r;
   };
   const both=await Promise.all([verifyTransfer(request(proof("/validate-json","c")),j.env),verifyTransfer(request(proof("/validate-json","d")),j.env)]);
   assert.ok(both.every(r=>[200,503].includes(r.status)));assert.equal(cdpSettles,1);assert.ok(legacySettles<=1);

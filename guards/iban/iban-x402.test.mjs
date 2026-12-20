@@ -32,7 +32,8 @@ function harness({reject=false,settlementUnavailable=false}={}){
    if(u.hostname==="facilitator.payai.network"&&u.pathname.endsWith("/verify")){counts.verify++;return Response.json({isValid:!reject});}
    if(u.hostname==="facilitator.payai.network"&&u.pathname.endsWith("/settle")){counts.settle++;return Response.json(settlementUnavailable?{success:false}:{success:true,network,payer,transaction:tx,untrusted_extra:"dropped"});}
    assert.equal(u.hostname,"base-rpc.publicnode.com");counts.rpc++;
-   return Response.json({jsonrpc:"2.0",id:1,result:data.method==="eth_blockNumber"?"0x66":null});
+   const nowHex="0x"+Math.floor(Date.now()/1000).toString(16);
+   return Response.json({jsonrpc:"2.0",id:1,result:data.method==="eth_chainId"?"0x2105":data.method==="eth_blockNumber"?"0x66":data.method==="eth_getBlockByNumber"&&data.params?.[0]==="latest"?{number:"0x66",timestamp:nowHex}:null});
  };
  function proof(path=IBAN_PATH,edit=()=>{}){
    const data={x402Version:2,resource:{url:origin+path,description:iban},accepted:{network,asset,scheme:"exact",amount:"10000",payTo,extra:{iban}},
