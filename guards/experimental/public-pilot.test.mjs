@@ -42,7 +42,7 @@ function harness({missingReceipt=false}={}){
   counts.rpc++;
   const result=parsed.method==="eth_chainId"?"0x2105":parsed.method==="eth_blockNumber"?"0x66":
     parsed.method==="eth_getTransactionReceipt"?(missingReceipt?null:receipt):
-    parsed.method==="eth_getBlockByNumber"?(parsed.params[0]==="finalized"?{number:"0x65",hash:h("6")}:{number:"0x64",hash:blockHash}):null;
+    parsed.method==="eth_getBlockByNumber"?(parsed.params[0]==="finalized"?{number:"0x65",hash:h("6")}:parsed.params[0]==="latest"?{number:"0x66",timestamp:"0x"+Math.floor(Date.now()/1000).toString(16)}:{number:"0x64",hash:blockHash}):null;
   return Response.json({jsonrpc:"2.0",id:1,result});
  };
  let nonce=0;

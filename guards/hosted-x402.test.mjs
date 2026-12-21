@@ -39,8 +39,9 @@ function fixture(t,{settleFails=false,enabled=true,bell=false,bellFails=false}={
   if(String(url).endsWith("/verify")){counts.verify++;return Response.json({isValid:true});}
   if(String(url).endsWith("/settle")){counts.settle++;return Response.json(settleFails?{success:false}:{success:true,network,transaction:tx});}
   const body=JSON.parse(opts.body);counts.rpc++;
+  if(body.method==="eth_chainId")return Response.json({result:"0x2105"});
   if(body.method==="eth_blockNumber")return Response.json({result:"0x10"});
-  if(body.method==="eth_getBlockByNumber")return Response.json({result:null});
+  if(body.method==="eth_getBlockByNumber")return Response.json({result:body.params?.[0]==="latest"?{number:"0x10",timestamp:"0x"+Math.floor(Date.now()/1000).toString(16)}:null});
   throw Error("unexpected mock RPC");
  };
  const env={AEGI_ENABLE_MAINNET_SETTLEMENT:"1",AEGI_PROD_RECIPIENT:address,AEGI_ENABLE_GUARD_PILOT:enabled?"1":"0",AEGI_GUARD_TRUST_KEYS:JSON.stringify(keys.map(({purpose,key})=>({keyId:purpose,scope,purpose,rawPublicKey:key.publicKey.export({format:"jwk"}).x})))};
