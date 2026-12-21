@@ -1,11 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { Buffer } from "node:buffer";
 import { generateKeyPairSync } from "node:crypto";
-import { verifyTransfer, AegiPaymentJournal, safeFacilitatorReason } from "../x402-worker.mjs";
 import { paidToolCall } from "../payments-lab/mcp-x402-adapter.mjs";
 import { createCdpJournalTransport } from "../payments-lab/cdp-journal-adapter.mjs";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "cloudflare:workers") {
+      return {
+        url: "data:text/javascript,export class DurableObject{constructor(ctx,env){this.ctx=ctx;this.env=env;}}",
+        shortCircuit: true,
+      };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { verifyTransfer, AegiPaymentJournal, safeFacilitatorReason } = await import("../x402-worker.mjs");
 
 const origin = "https://aegi-integrations.malglaivecyril.workers.dev";
 const network = "eip155:8453";

@@ -910,7 +910,7 @@ async function verdict(input, opts = {}){
 }
 
 // Qualification is evidence-based and per request, not a persistent agent identity.
-export function qualifyBuyer(request, stage = "", network = "") {
+export function qualifyBuyer(request, stage = "", network = "", recovered = false) {
   const bot = request.cf?.botManagement;
   const identity = bot?.signedAgent === true ? "cloudflare_signed_agent" :
     bot?.verifiedBot === true ? "cloudflare_verified_bot" : "unknown";
@@ -930,8 +930,8 @@ export function qualifyBuyer(request, stage = "", network = "") {
   if (network === "eip155:8453" && stage === "payment_verified") {
     buyer_class = "A3"; qualification_evidence = "facilitator_verified_operation";
   }
-  if (network === "eip155:8453" && stage === "settlement_recorded") {
-    buyer_class = "A4"; qualification_evidence = "facilitator_settlement_recorded";
+  if (network === "eip155:8453" && (stage === "settlement_recorded" || (stage === "paid_response_returned" && !recovered))) {
+    buyer_class = "A4"; qualification_evidence = stage === "paid_response_returned" ? "paid_response_delivered" : "facilitator_settlement_recorded";
   }
   return { buyer_class, qualification_evidence, identity_status: identity,
     payment_signal: signal, source, qualification_version: "1",
@@ -940,9 +940,10 @@ export function qualifyBuyer(request, stage = "", network = "") {
 
 // Server-generated per-request correlation; never log payment signatures, keys, payloads or customer data.
 function audit(request, stage, details = {}) {
+  const ingress = request.headers.get("x-aegi-ingress") || "http";
   console.log(JSON.stringify({ event: "payment_stage", route: [directPath,GUARD_PATH,...pilotPaths].includes(new URL(request.url).pathname) ? new URL(request.url).pathname : "/verify-transfer",
-    attempt_id: request.headers.get("x-aegi-attempt-id"), stage, ...details,
-    ...qualifyBuyer(request, stage, details.network) }));
+    attempt_id: request.headers.get("x-aegi-attempt-id"), ingress, stage, ...details,
+    ...qualifyBuyer(request, stage, details.network, details.recovered === true) }));
 }
 // Public HTTP API only: explicit wallet proof or private recovery key, never ambient
 // cookies or browser credentials. Do not apply this policy to private dashboards.
@@ -952,6 +953,7 @@ const paymentCors = {
 };
 function withPaymentCors(response) {
   const headers = new Headers(response.headers);
+  headers.delete("X-AEGI-Recovered");
   for (const [name, value] of Object.entries(paymentCors)) headers.set(name, value);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -978,14 +980,16 @@ export async function verifyTransfer(request, env, internalAttemptId) {
   const protocol_hint = signed && legacy ? "both" : signed ? "v2_header" : legacy ? "legacy_header" : "none";
   const http_method=["GET","HEAD","POST","PUT","PATCH","DELETE"].includes(tracked.method)?tracked.method:"other";
   const signals={signed,protocol_hint,http_method};
-  audit(tracked, "payment_request_received", { ...signals, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
+  const activeNetwork = selectPayment(env).network;
+  audit(tracked, "payment_request_received", { ...signals, network: activeNetwork, browser_origin_present: tracked.headers.has("Origin"), method: tracked.method === "POST" ? "POST" : "other" });
   try {
     const response = await verifyTransferInner(tracked, env);
     const discovery_only=response.headers.get("AEGI-Discovery-Only")==="true";
-    if (response.status === 402) audit(tracked, "payment_challenge_issued", { ...signals, discovery_only });
+    const recovered=response.headers.get("X-AEGI-Recovered")==="1";
+    if (response.status === 402) audit(tracked, "payment_challenge_issued", { ...signals, network: activeNetwork, discovery_only });
     if (response.status === 200 && response.headers.has("PAYMENT-RESPONSE"))
-      audit(tracked, "paid_response_returned");
-    audit(tracked, "payment_request_finished", { status: response.status, ...signals, discovery_only });
+      audit(tracked, "paid_response_returned", { network: activeNetwork, recovered });
+    audit(tracked, "payment_request_finished", { status: response.status, ...signals, network: activeNetwork, discovery_only, ...(recovered ? { recovered: true } : {}) });
     return withPaymentCors(tracked.method==="HEAD"?new Response(null,{status:response.status,headers:response.headers}):response);
   } catch {
     audit(tracked, "payment_request_failed", { reason: "worker_or_journal_unavailable" });
@@ -1175,9 +1179,9 @@ export class AegiPaymentJournal extends DurableObject {
       if (remaining <= 0) throw Error("recover_deadline_exceeded");
       return rpc(method, params, source, Math.min(6000, remaining));
     };
-    // Scan up to 3 bounded windows of 1,000 blocks (~100 min on Base 2s blocks)
-    // with read-only RPC failover and a 6s/request, 20s total deadline so
-    // transient 429/5xx or hanging RPCs never exceed edge/client timeouts.
+    // Scan up to 6 bounded windows of 5,000 blocks (30,000 blocks = ~100 min on Base 0.2s blocks)
+    // with automatic 1,000-block fallback, read-only RPC failover and a 6s/request, 20s total deadline
+    // so transient 429/5xx or hanging RPCs never exceed edge/client timeouts.
     for (const sourceRpc of rpcSources) {
       if (Date.now() >= deadlineMs) break;
       let finalBlock;
@@ -1187,18 +1191,25 @@ export class AegiPaymentJournal extends DurableObject {
       const finalizedNum = BigInt(finalBlock.number);
       if (finalizedNum < startBlock) return null;
       let used = null;
-      for (let w = 0; w < 3; w++) {
-        const fromNum = startBlock + BigInt(w) * 1000n;
-        if (fromNum > finalizedNum) break;
-        const limit = fromNum + 999n;
-        const toBlock = finalizedNum <= limit ? finalBlock.number : "0x" + limit.toString(16);
-        try {
+      const scanRange = async (fromStart, windowCount, stride) => {
+        for (let w = 0; w < windowCount; w++) {
+          const fromNum = fromStart + BigInt(w) * stride;
+          if (fromNum > finalizedNum) break;
+          const limit = fromNum + stride - 1n;
+          const toBlock = finalizedNum <= limit ? finalBlock.number : "0x" + limit.toString(16);
           const logs = await rpcCall("eth_getLogs", [{
             address: asset, fromBlock: "0x" + fromNum.toString(16), toBlock,
             topics: [authorizationTopic, topic(payer), nonce],
           }], sourceRpc);
-          if (Array.isArray(logs) && logs.length > 0) { used = logs; break; }
-        } catch { used = undefined; break; }
+          if (Array.isArray(logs) && logs.length > 0) return logs;
+        }
+        return null;
+      };
+      try {
+        used = await scanRange(startBlock, 6, 5000n);
+      } catch {
+        try { used = await scanRange(startBlock, 3, 1000n); }
+        catch { used = undefined; }
       }
       if (used === undefined) continue;
       if (!used || used.length !== 1 || used[0].removed) return null;
@@ -1323,9 +1334,9 @@ export class AegiPaymentJournal extends DurableObject {
       for (const [k, v] of this.pendingOrUndeliveredOps) {
         if (v.id === previous.id) this.pendingOrUndeliveredOps.delete(k);
       }
-      audit(request, "paid_response_recovered");
+      audit(request, "paid_response_recovered", { network: this.payment.network, recovered: true });
       return reply(200, { ...JSON.parse(previous.verdict), verification_id: id, recovered: true },
-        { "PAYMENT-RESPONSE": settlement });
+        { "PAYMENT-RESPONSE": settlement, "X-AEGI-Recovered": "1" });
     }
 
     if(pilotDisabled)return reply(404,{error:"unknown route; no new settlements"});
@@ -1344,6 +1355,32 @@ export class AegiPaymentJournal extends DurableObject {
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge("payment_requirements_mismatch"); }
 
     if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge("payment_resource_mismatch");}
+    // Pre-facilitator EIP-3009 signature shape and time-window checks (prevent wasted verify calls
+    // and A3->A4 settlement failures caused by already-expired or malformed authorizations).
+    const rawSig = proof.payload?.signature;
+    if (rawSig !== undefined) {
+      if (typeof rawSig !== "string" || rawSig.length === 0 || rawSig.length > 4100
+        || (rawSig.startsWith("0x") && !/^0x(?:[a-fA-F0-9]{2}){65,2048}$/.test(rawSig))) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_signature" });
+        return challenge("invalid_exact_evm_payload_signature");
+      }
+    }
+    const nowSecBig = BigInt(Math.floor(Date.now() / 1000));
+    if (authorization.validAfter !== undefined) {
+      if (typeof authorization.validAfter !== "string" || !/^[0-9]{1,20}$/.test(authorization.validAfter)
+        || BigInt(authorization.validAfter) > nowSecBig + 60n) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_after" });
+        return challenge("invalid_exact_evm_payload_authorization_valid_after");
+      }
+    }
+    if (authorization.validBefore !== undefined) {
+      if (typeof authorization.validBefore !== "string" || !/^[0-9]{1,20}$/.test(authorization.validBefore)
+        || BigInt(authorization.validBefore) <= nowSecBig
+        || (authorization.validAfter !== undefined && BigInt(authorization.validBefore) <= BigInt(authorization.validAfter))) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_before" });
+        return challenge("invalid_exact_evm_payload_authorization_valid_before");
+      }
+    }
     // Never return a 402 challenge for an authorization already reserved or
     // awaiting confirmation (even if retried under a different Idempotency-Key),
     // so automated clients are not prompted to sign a second payment.
@@ -1370,6 +1407,22 @@ export class AegiPaymentJournal extends DurableObject {
         retry_with_new_payment: false,
         recovery_hint: "A settlement for this operation is already in flight or pending review. Retry with the original PAYMENT-SIGNATURE or Idempotency-Key.",
       });
+    }
+    // Durable SQLite anti-double-debit guard for deterministic inputs (/verify-transfer):
+    // survives DO eviction and >120s TTL without blocking legitimate recurring settled purchases.
+    if (!direct && !guard && !pilot && serialized) {
+      const durableUncertain = this.sql.exec(
+        "SELECT id FROM calls WHERE input = ? AND settlement IS NULL AND authorization LIKE ? LIMIT 1",
+        serialized, authorization.from.toLowerCase() + ":%",
+      ).toArray();
+      if (durableUncertain.length) {
+        audit(request, "payment_conflict", { reason: "prior_settlement_pending_review" });
+        return reply(409, {
+          status: "prior_settlement_pending_review",
+          retry_with_new_payment: false,
+          recovery_hint: "A prior settlement for this operation is still pending confirmation. Retry with the original PAYMENT-SIGNATURE or Idempotency-Key.",
+        });
+      }
     }
     if(privateInput){
       // Forward only the standard EIP-3009 authorization, bounded signature and
@@ -1506,10 +1559,15 @@ export class AegiPaymentJournal extends DurableObject {
     }
     if(iban)serialized=await this.ibanCommitment(id,body,false);
     if(invoice)serialized=await this.invoiceCommitment(id,body,false);
-    // Final pre-reservation client disconnect guard: never reserve or trigger irreversible settlement if buyer already left.
+    // Final pre-reservation guards: never reserve or trigger irreversible settlement if buyer already left
+    // or if the EIP-3009 authorization expired during pre-settlement RPC reads (prevents A3->A4 rupture).
     if (request.signal?.aborted) {
       audit(request, "payment_aborted_before_settlement", { reason: "client_disconnected" });
       return reply(499, { status: "aborted", reason: "client_disconnected", settlement_started: false });
+    }
+    if (authorization.validBefore !== undefined && BigInt(authorization.validBefore) <= BigInt(Math.floor(Date.now() / 1000))) {
+      audit(request, "payment_aborted_before_settlement", { reason: "authorization_expired_before_settlement" });
+      return challenge("invalid_exact_evm_payload_authorization_valid_before");
     }
     // No await between this cap check and the synchronous unique reservation.
     // Concurrent requests cannot exceed the operator's cap.

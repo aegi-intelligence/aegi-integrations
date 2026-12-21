@@ -809,3 +809,198 @@ test("17. P0-C Case 5b: uncertain settlement blocks naive new-nonce retry for th
     assert.equal(settleCalls, 2);
   } finally { h.close(); }
 });
+
+test("18. Lot 2: pre-facilitator EIP-3009 signature shape and validAfter/validBefore checks reject expired/malformed proofs before /verify", async () => {
+  const h = makeHarness();
+  let fetchCalls = 0;
+  try {
+    globalThis.fetch = async () => { fetchCalls++; throw Error("facilitator must not be called"); };
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    // Expired validBefore
+    const pExpired = makeProof({ nonce: "1" });
+    pExpired.payload.authorization.validBefore = String(nowSec - 5);
+    const rExp = await verifyTransfer(postReq("/validate-json", batch, pExpired), h.env);
+    assert.equal(rExp.status, 402);
+    assert.equal((await rExp.json()).error, "invalid_exact_evm_payload_authorization_valid_before");
+
+    // Far-future validAfter (> now + 60s)
+    const pFuture = makeProof({ nonce: "2" });
+    pFuture.payload.authorization.validAfter = String(nowSec + 180);
+    pFuture.payload.authorization.validBefore = String(nowSec + 300);
+    const rFut = await verifyTransfer(postReq("/validate-json", batch, pFuture), h.env);
+    assert.equal(rFut.status, 402);
+    assert.equal((await rFut.json()).error, "invalid_exact_evm_payload_authorization_valid_after");
+
+    // Inverted window (validBefore <= validAfter)
+    const pInv = makeProof({ nonce: "3" });
+    pInv.payload.authorization.validAfter = String(nowSec + 30);
+    pInv.payload.authorization.validBefore = String(nowSec + 30);
+    const rInv = await verifyTransfer(postReq("/validate-json", batch, pInv), h.env);
+    assert.equal(rInv.status, 402);
+    assert.equal((await rInv.json()).error, "invalid_exact_evm_payload_authorization_valid_before");
+
+    // Malformed 0x signature (too short)
+    const pBadSig = makeProof({ nonce: "4" });
+    pBadSig.payload.signature = "0xdeadbeef";
+    const rSig = await verifyTransfer(postReq("/validate-json", batch, pBadSig), h.env);
+    assert.equal(rSig.status, 402);
+    assert.equal((await rSig.json()).error, "invalid_exact_evm_payload_signature");
+
+    assert.equal(fetchCalls, 0);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+  } finally { h.close(); }
+});
+
+test("19. Lot 2: A3->A4 pre-settlement expiration guard aborts before DO reservation and /settle if auth expires during RPC", async () => {
+  const h = makeHarness();
+  let verifyCalls = 0, settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) { verifyCalls++; return Response.json({ isValid: true }); }
+      if (url.endsWith("/settle")) { settleCalls++; throw Error("must not settle expired auth"); }
+      // Delay Base RPC slightly past validBefore
+      await new Promise((r) => setTimeout(r, 1150));
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+    const p = makeProof({ nonce: "5" });
+    p.payload.authorization.validBefore = String(Math.floor(Date.now() / 1000) + 1);
+    const r = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(r.status, 402);
+    assert.equal((await r.json()).error, "invalid_exact_evm_payload_authorization_valid_before");
+    assert.equal(verifyCalls, 1);
+    assert.equal(settleCalls, 0);
+    assert.equal(h.db.prepare("SELECT COUNT(*) AS n FROM calls").get().n, 0);
+    assert.ok(h.logs.some((l) => l.stage === "payment_aborted_before_settlement" && l.reason === "authorization_expired_before_settlement"));
+  } finally { h.close(); }
+});
+
+test("20. Lot 2: recover() scans 30,000-block bounded window (~100 min at 0.2s/block on Base Mainnet)", async () => {
+  const h = makeHarness();
+  const tx = hash("a"), blkHash = hash("b");
+  const auth = payer.toLowerCase() + ":" + hash("c");
+  const ctx = { storage: { sql: makeSql(h.db), sync: async () => {} } };
+  const inst = new AegiPaymentJournal(ctx, h.env);
+  inst.ctx = ctx;
+  const startBlk = 0x10000;
+  const settleBlk = startBlk + 12000; // > old 3,000-block limit, within 30,000-block window
+  const finalBlk = startBlk + 15000;
+  h.db.prepare("INSERT INTO calls (id, input, verdict, authorization, pay_to, first_block, settlement, facilitator_provider) VALUES (?, ?, ?, ?, ?, ?, NULL, 'existing')")
+    .run("rec-02s", "[]", JSON.stringify({ status: "PASS" }), auth, payTo.toLowerCase(), "0x" + startBlk.toString(16));
+  const row = h.db.prepare("SELECT * FROM calls WHERE id = 'rec-02s'").get();
+  try {
+    globalThis.fetch = async (url, o) => {
+      const req = JSON.parse(o.body);
+      if (req.method === "eth_getBlockByNumber" && req.params[0] === "finalized") return Response.json({ result: { number: "0x" + finalBlk.toString(16) } });
+      if (req.method === "eth_getLogs") {
+        const from = Number(req.params[0].fromBlock), to = Number(req.params[0].toBlock);
+        if (settleBlk >= from && settleBlk <= to) {
+          return Response.json({ result: [{ removed: false, transactionHash: tx, blockHash: blkHash }] });
+        }
+        return Response.json({ result: [] });
+      }
+      if (req.method === "eth_getTransactionReceipt") {
+        return Response.json({
+          result: {
+            status: "0x1", blockNumber: "0x" + settleBlk.toString(16), blockHash: blkHash, transactionHash: tx,
+            logs: [{
+              removed: false, address: asset,
+              topics: [transferTopic, "0x" + "0".repeat(24) + payer.slice(2), "0x" + "0".repeat(24) + payTo.slice(2)],
+              data: "0x2710",
+            }],
+          },
+        });
+      }
+      if (req.method === "eth_getBlockByNumber" && req.params[0] === "0x" + settleBlk.toString(16)) {
+        return Response.json({ result: { hash: blkHash } });
+      }
+      throw Error("unexpected rpc " + req.method);
+    };
+    const recovered = await inst.recover(row);
+    assert.ok(recovered);
+    const decoded = JSON.parse(Buffer.from(recovered, "base64").toString("utf8"));
+    assert.equal(decoded.transaction, tx);
+  } finally { h.close(); }
+});
+
+test("21. Lot 2/4: durable SQLite anti-double-debit blocks new-nonce /verify-transfer retry across DO eviction while settlement IS NULL", async () => {
+  const h = makeHarness();
+  let verifyCalls = 0, settleCalls = 0;
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) { verifyCalls++; return Response.json({ isValid: true }); }
+      if (url.endsWith("/settle")) { settleCalls++; throw new Error("settle_timeout"); }
+      const d = JSON.parse(o.body);
+      if (url.includes("optimism")) return healthyOptimismRpc(d);
+      return healthyBaseRpc(d);
+    };
+    // Initial uncertain settlement leaves row with settlement = NULL in SQLite
+    const r1 = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer", nonce: "1" })), h.env);
+    assert.equal(r1.status, 503);
+    assert.equal(settleCalls, 1);
+
+    // Simulate DO eviction/restart: fresh AegiPaymentJournal instance over same SQLite DB (in-memory pendingOrUndeliveredOps is empty!)
+    const freshInst = new AegiPaymentJournal({ storage: { sql: makeSql(h.db), sync: async () => {} } }, h.env);
+    const evictedEnv = { ...h.env, AEGI_PAYMENT_JOURNAL: { getByName: () => ({ fetch: (req) => freshInst.fetch(req) }) } };
+
+    // Retry with BRAND NEW nonce for same (payer, opTransferBody) -> blocked 409 prior_settlement_pending_review before /verify!
+    const r2 = await verifyTransfer(postReq("/verify-transfer", opTransferBody, makeProof({ path: "/verify-transfer", nonce: "2" })), evictedEnv);
+    assert.equal(r2.status, 409);
+    const b2 = await r2.json();
+    assert.equal(b2.status, "prior_settlement_pending_review");
+    assert.equal(b2.retry_with_new_payment, false);
+    assert.equal(verifyCalls, 1);
+    assert.equal(settleCalls, 1);
+  } finally { h.close(); }
+});
+
+test("22. Lot 3: attribution, attempt_id correlation, ingress, A0-A4 progression, and recovered replay non-A4 isolation", async () => {
+  const h = makeHarness();
+  try {
+    globalThis.fetch = async (url, o) => {
+      if (url.endsWith("/verify")) return Response.json({ isValid: true });
+      if (url.endsWith("/settle")) return Response.json({ success: true, network, transaction: hash("e") });
+      return healthyBaseRpc(JSON.parse(o.body));
+    };
+
+    // Unsigned 402 challenge -> NEVER A3 or A4
+    const r402 = await verifyTransfer(postReq("/validate-json", batch), h.env);
+    assert.equal(r402.status, 402);
+    const chLogs = h.logs.filter((l) => l.event === "payment_stage");
+    assert.ok(chLogs.length >= 2);
+    const chAttempt = chLogs[0].attempt_id;
+    assert.ok(chLogs.every((l) => l.attempt_id === chAttempt && l.ingress === "http" && l.buyer_class === "A0"));
+
+    // New mainnet paid call -> A2 (received/sig) -> A3 (verified) -> A4 (settlement_recorded & paid_response_returned)
+    h.logs.length = 0;
+    const p = makeProof({ nonce: "9" });
+    const rPaid = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(rPaid.status, 200);
+    assert.equal(rPaid.headers.get("X-AEGI-Recovered"), null);
+    const paidLogs = h.logs.filter((l) => l.event === "payment_stage");
+    const paidAttempt = paidLogs[0].attempt_id;
+    assert.ok(paidLogs.every((l) => l.attempt_id === paidAttempt && l.ingress === "http"));
+    assert.equal(paidLogs.find((l) => l.stage === "payment_verified")?.buyer_class, "A3");
+    assert.equal(paidLogs.find((l) => l.stage === "settlement_recorded")?.buyer_class, "A4");
+    const delivered = paidLogs.find((l) => l.stage === "paid_response_returned");
+    assert.equal(delivered?.buyer_class, "A4");
+    assert.equal(delivered?.recovered, false);
+    assert.equal(delivered?.network, network);
+
+    // Recovered replay -> recovered: true, NEVER elevated to A4, X-AEGI-Recovered stripped from HTTP response
+    h.logs.length = 0;
+    const rRec = await verifyTransfer(postReq("/validate-json", batch, p), h.env);
+    assert.equal(rRec.status, 200);
+    assert.equal(rRec.headers.get("X-AEGI-Recovered"), null);
+    const recDelivered = h.logs.find((l) => l.stage === "paid_response_returned");
+    assert.equal(recDelivered?.recovered, true);
+    assert.notEqual(recDelivered?.buyer_class, "A4");
+
+    // Internal ingress (MCP/A2A) propagates attempt_id and logs ingress: "internal"
+    h.logs.length = 0;
+    const internalId = "11111111-2222-4333-8444-555555555555";
+    const rInt = await verifyTransfer(postReq("/validate-json", batch), h.env, internalId);
+    assert.equal(rInt.status, 402);
+    assert.ok(h.logs.every((l) => l.attempt_id === internalId && l.ingress === "internal"));
+  } finally { h.close(); }
+});
