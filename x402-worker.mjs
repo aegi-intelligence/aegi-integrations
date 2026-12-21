@@ -1081,6 +1081,71 @@ async function sendSaleBell(env, {network,amount,path,source}) {
   console.log(JSON.stringify({event:"aegi_bell",channel:"telegram",outcome,service}));
 }
 
+// Option B — Micro-raccordement VRP : corrélation cryptographiquement vérifiée des règlements
+// réels du journal de paiement sans modifier les conditions de paiement ni faire confiance à un
+// simple identifiant fourni par le client (`X-VRP-Journey-Id` seul est strictement ignoré).
+const VRP_PATH_ASSET_MAP = {
+  "/validate-json": "aegi-direct-json",
+  "/verify-transfer": "aegi-direct-transfer",
+  "/transport-guard": "aegi-transport-guard-pilot",
+  "/settlement-evidence": "aegi-settlement-evidence-pilot",
+  "/validate-iban": "aegi-iban-integrity-pilot",
+  "/validate-invoice": "aegi-invoice-integrity-pilot",
+};
+async function verifyVrpAttributionHeader(request, env) {
+  try {
+    const secret = env?.AEGI_VRP_ATTRIBUTION_KEY || env?.AEGI_VRP_ADMIN_KEY;
+    const token = request.headers.get("X-VRP-Attribution-Token");
+    if (typeof secret !== "string" || secret.length < 32 || typeof token !== "string") return null;
+    const parts = token.trim().split(".");
+    if (parts.length !== 5 || parts[0] !== "vrp1") return null;
+    const [, journeyId, tsStr, channel, providedMac] = parts;
+    if (!/^[a-zA-Z0-9._:-]{1,64}$/.test(journeyId) || !/^[a-zA-Z0-9._:-]{1,64}$/.test(channel)) return null;
+    if (!/^\d{10,12}$/.test(tsStr) || !/^[0-9a-f]{32}$/.test(providedMac)) return null;
+    if (/netrust|confidential/i.test(journeyId + channel)) return null;
+    const nowSec = Math.floor(Date.now() / 1000), issuedAt = Number(tsStr);
+    if (!Number.isSafeInteger(issuedAt) || issuedAt > nowSec + 60 || nowSec - issuedAt > 7 * 86400) return null;
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`vrp1|${journeyId}|${issuedAt}|${channel}`));
+    const expectedMac = Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+    let diff = 0;
+    for (let i = 0; i < 32; i++) diff |= expectedMac.charCodeAt(i) ^ providedMac.charCodeAt(i);
+    return diff === 0 ? { journey_id: journeyId, channel } : null;
+  } catch { return null; }
+}
+async function emitVerifiedVrpPaymentStage(sql, request, env, { stageHint, callId, network, path, amountBaseUnits }) {
+  try {
+    const verified = await verifyVrpAttributionHeader(request, env);
+    if (!verified) return;
+    const mode = network === "eip155:8453" ? "live" : "simulation";
+    const assetId = VRP_PATH_ASSET_MAP[path] || "aegi-x402-service";
+    let stage = "purchase_signature_received";
+    if (stageHint === "settled") {
+      if (!callId) return;
+      sql.exec("CREATE TABLE IF NOT EXISTS vrp_verified_attributions (call_id TEXT PRIMARY KEY, journey_id TEXT NOT NULL, settled_at INTEGER NOT NULL)");
+      const inserted = sql.exec("INSERT OR IGNORE INTO vrp_verified_attributions (call_id, journey_id, settled_at) VALUES (?, ?, ?) RETURNING call_id", callId, verified.journey_id, Math.floor(Date.now() / 1000)).toArray();
+      if (!inserted.length) return; // Zéro double comptabilisation par call_id
+      const n = Number(sql.exec("SELECT COUNT(*) AS n FROM vrp_verified_attributions WHERE journey_id = ?", verified.journey_id).toArray()[0]?.n ?? 1);
+      stage = n <= 1 ? "purchase_settled" : "repeat_purchase";
+    }
+    const amt = Number(amountBaseUnits);
+    console.log(JSON.stringify({
+      event: "vrp_stage",
+      schema_version: "vrp-obs/1.0",
+      stage,
+      journey_id: verified.journey_id,
+      protocol: "x402",
+      channel: verified.channel,
+      mode,
+      tenant_id: "aegi",
+      asset_id: assetId,
+      ...(Number.isSafeInteger(amt) && amt >= 0 ? { currency: "USDC", value_minor: amt } : {}),
+      ts_ms: Date.now(),
+    }));
+  } catch { /* Best-effort observability: never affect payment settlement or response. */ }
+}
+
 export class AegiPaymentJournal extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -1268,7 +1333,10 @@ export class AegiPaymentJournal extends DurableObject {
     const challenge = (error="Payment required") => pilot?pilotChallenge(this.payment,path,false,null,error):guard?guardChallenge(this.payment,request,error):direct?directChallenge(this.payment,false,resourceUrl,error):paymentChallenge(this.payment,resourceUrl,false,error);
     const suppliedKey = request.headers.get("Idempotency-Key");
     const validKey = /^[0-9a-f]{64}$/.test(suppliedKey ?? "");
-    if (signature) audit(request, "payment_signature_received");
+    if (signature) {
+      audit(request, "payment_signature_received");
+      await emitVerifiedVrpPaymentStage(this.sql, request, this.guardEnv, { stageHint: "signature", network: this.payment.network, path });
+    }
     if (suppliedKey !== null && !validKey) {
       audit(request, "payment_input_rejected", { reason: "invalid_idempotency_key" });
       return direct?reply(400,{error:"Optional Idempotency-Key must be 32 random bytes in lowercase hex",input_error:"invalid_idempotency_key",payment_authorized:false}):!signature ? challenge() : reply(400, { error: "Optional Idempotency-Key must be 32 random bytes in lowercase hex" });
@@ -1606,6 +1674,7 @@ export class AegiPaymentJournal extends DurableObject {
       }
     }
     // This branch is reached only for a newly recorded settlement; replay returns above.
+    await emitVerifiedVrpPaymentStage(this.sql, request, this.guardEnv, { stageHint: "settled", callId: id, network, path, amountBaseUnits: requirements.amount });
     // Best-effort notification, no payment retry, no dependency of the response on Telegram.
     try {
       if(typeof this.ctx.waitUntil==="function"){

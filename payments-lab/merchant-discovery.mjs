@@ -64,6 +64,9 @@ doc.info.contact = {
   doc.info.description+=" Native MPP is available as a controlled Mainnet pilot.";
   doc.info["x-guidance"]+=" For MPP use POST /validate-json-mpp with a private random 32-byte lowercase hex Idempotency-Key, created before the first request. Never pay a discovery-only challenge.";
  }
+ if(env?.AEGI_ENABLE_FIRST_CONTACT_VRP==="1"){
+  doc.paths["/vrp/first-contact"]={post:{operationId:"firstContactVrp",summary:"Free personalized commercial discovery (First Contact VRP)",description:"Free, no-commitment semantic proposal (vrp-sem/1.0, compact or detailed) covering public AEGI assets and integration roadmap. Accepting relation never authorizes payment.",tags:["Discovery","VRP"],security:[],requestBody:{required:false,content:{"application/json":{schema:{type:"object",properties:{agent_id:{type:"string"},needs:{type:"array",items:{type:"string"}},detail_mode:{type:"string",enum:["compact","detailed"]}}}}}},responses:{"200":{description:"Free semantic proposal; no payment required."},"409":{description:"Replay nonce detected."},"410":{description:"Consent revoked (opted out)."},"503":{description:"VRP Kill-Switch active."}}}};
+ }
  return doc;
 }
 export function merchantManifest(req,env){
@@ -86,7 +89,8 @@ export function merchantGuide(env){
  "A PASS verdict is not a guarantee of factual accuracy, regulatory compliance, or full business validity."
  ].join("\n"):"# AEGI Intelligence\nMainnet payment discovery unavailable.")+"\n\n## Stripe B2B — USD billing, no crypto wallet\n"+stripeOffer.description+"\nStatus: "+stripeOffer.endpoint+"\nTerms: "+stripeOffer.onboarding_steps.terms.url+"\nIf checkout_enabled is true, POST to "+stripeOffer.onboarding_steps.prepare.url+", then "+stripeOffer.onboarding_steps.setup.url+". Complete the returned Stripe Checkout URL and POST the session to "+stripeOffer.onboarding_steps.confirm.url+" with the same private caller token.\nSupport: "+stripeOffer.onboarding+"\nPrice: USD 0.01 per completed validation; applicable taxes may apply. Discovery is free and does not authorize payment.\n";
  const pilots=pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>"\n- "+o.title+": "+o.url+" — "+o.description).join("");
- return new Response(guide+(pilots?"\n\n## Experimental paid checks"+pilots:"")+workflowGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ const vrpGuide=env?.AEGI_ENABLE_FIRST_CONTACT_VRP==="1"?"\n## First Contact VRP — Free Personalized Discovery & Roadmap\n- HTTP: POST "+origin+"/vrp/first-contact (compact by default, ?detail=detailed on demand)\n- MCP: POST "+origin+"/vrp/mcp (tool: vrp_first_contact)\n- A2A Agent Card: GET "+origin+"/vrp/.well-known/agent-card.json\nFree, no commitment, no obligation to purchase; accepting relation never authorizes payment.\n":"";
+ return new Response(guide+(pilots?"\n\n## Experimental paid checks"+pilots:"")+workflowGuide+vrpGuide+"\n## AEGI BEACON — public service announcement\n"+origin+"/.well-known/aegi-beacon.json\nFree discovery; optional relay only; live payment terms require buyer authorization.\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
 
 
