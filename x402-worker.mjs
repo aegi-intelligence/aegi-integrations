@@ -1355,32 +1355,6 @@ export class AegiPaymentJournal extends DurableObject {
       || proof.accepted.amount !== requirements.amount) { audit(request, "payment_verification_failed", { reason: "payment_requirements_mismatch" }); return challenge("payment_requirements_mismatch"); }
 
     if(pilot&&(typeof proof.accepted?.payTo!=="string"||proof.accepted.payTo.toLowerCase()!==payTo.toLowerCase()||(proof.resource!=null&&proof.resource.url!==pilotOffer(path).url))){audit(request,"payment_verification_failed",{reason:"pilot_resource_mismatch"});return challenge("payment_resource_mismatch");}
-    // Pre-facilitator EIP-3009 signature shape and time-window checks (prevent wasted verify calls
-    // and A3->A4 settlement failures caused by already-expired or malformed authorizations).
-    const rawSig = proof.payload?.signature;
-    if (rawSig !== undefined) {
-      if (typeof rawSig !== "string" || rawSig.length === 0 || rawSig.length > 4100
-        || (rawSig.startsWith("0x") && !/^0x(?:[a-fA-F0-9]{2}){65,2048}$/.test(rawSig))) {
-        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_signature" });
-        return challenge("invalid_exact_evm_payload_signature");
-      }
-    }
-    const nowSecBig = BigInt(Math.floor(Date.now() / 1000));
-    if (authorization.validAfter !== undefined) {
-      if (typeof authorization.validAfter !== "string" || !/^[0-9]{1,20}$/.test(authorization.validAfter)
-        || BigInt(authorization.validAfter) > nowSecBig + 60n) {
-        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_after" });
-        return challenge("invalid_exact_evm_payload_authorization_valid_after");
-      }
-    }
-    if (authorization.validBefore !== undefined) {
-      if (typeof authorization.validBefore !== "string" || !/^[0-9]{1,20}$/.test(authorization.validBefore)
-        || BigInt(authorization.validBefore) <= nowSecBig
-        || (authorization.validAfter !== undefined && BigInt(authorization.validBefore) <= BigInt(authorization.validAfter))) {
-        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_before" });
-        return challenge("invalid_exact_evm_payload_authorization_valid_before");
-      }
-    }
     // Never return a 402 challenge for an authorization already reserved or
     // awaiting confirmation (even if retried under a different Idempotency-Key),
     // so automated clients are not prompted to sign a second payment.
@@ -1440,6 +1414,33 @@ export class AegiPaymentJournal extends DurableObject {
     // authenticated inputs are never billed. Recovery above does not re-evaluate.
     const guardResult=guard?await evaluateHostedGuard(body,this.guardEnv):null;
     if(guard&&(!guardResult||!["PASS","FAIL"].includes(guardResult.status))){audit(request,"guard_input_unavailable");return reply(422,{status:"INCOMPLETE",reason:"authenticated guard inputs unavailable",execution_authorized:false});}
+    // Pre-facilitator EIP-3009 signature shape and time-window checks (runs after guard input
+    // evaluation so expired/forged guard inputs always return 422, and before /verify to prevent
+    // wasted facilitator calls and A3->A4 expiry failures).
+    const rawSig = proof.payload?.signature;
+    if (rawSig !== undefined) {
+      if (typeof rawSig !== "string" || rawSig.length === 0 || rawSig.length > 4100
+        || (rawSig.startsWith("0x") && !/^0x(?:[a-fA-F0-9]{2}){65,2048}$/.test(rawSig))) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_signature" });
+        return challenge("invalid_exact_evm_payload_signature");
+      }
+    }
+    const nowSecBig = BigInt(Math.floor(Date.now() / 1000));
+    if (authorization.validAfter !== undefined) {
+      if (typeof authorization.validAfter !== "string" || !/^[0-9]{1,20}$/.test(authorization.validAfter)
+        || BigInt(authorization.validAfter) > nowSecBig + 60n) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_after" });
+        return challenge("invalid_exact_evm_payload_authorization_valid_after");
+      }
+    }
+    if (authorization.validBefore !== undefined) {
+      if (typeof authorization.validBefore !== "string" || !/^[0-9]{1,20}$/.test(authorization.validBefore)
+        || BigInt(authorization.validBefore) <= nowSecBig
+        || (authorization.validAfter !== undefined && BigInt(authorization.validBefore) <= BigInt(authorization.validAfter))) {
+        audit(request, "payment_verification_failed", { reason: "invalid_exact_evm_payload_authorization_valid_before" });
+        return challenge("invalid_exact_evm_payload_authorization_valid_before");
+      }
+    }
     const payment = { x402Version: 2, paymentPayload: proof, paymentRequirements: requirements };
     // Optional operator cap counts all CDP mainnet reservations, including uncertain
     // settlements. No automatic reset and no retry of irreversible settlement.
