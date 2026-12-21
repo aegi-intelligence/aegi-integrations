@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-20T18:57:48.977164+00:00",
+  "timestamp": "2026-12-21T07:37:51.770498+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 24,
+  "unique_signals": 37,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 20,
-      "last_7d": 19,
+      "sample_count_30d": 18,
+      "last_7d": 17,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 4,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -34,16 +34,16 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/wynxo/Kova/issues/494",
-        "https://github.com/f5-sales-demo/marketplace/issues/2045",
-        "https://github.com/OrestPokotylenko/dotnet-tidy/issues/76",
-        "https://github.com/Himanshul-Patel/repopilot/issues/24",
-        "https://github.com/Tunnelsats/tunnelsats-startos/issues/187"
+        "https://github.com/hikoohq/hikoo/issues/124",
+        "https://github.com/vitalharmony/harmonic-forge/issues/2030",
+        "https://github.com/dbhapkar/AI_PoweredEmployee_Assistant_Using_AI_Services_Tools/issues/1",
+        "https://github.com/Gowthamkumar09/VYNTRIX/issues/37",
+        "https://github.com/unitaryfoundation/synthesis-challenge/issues/75"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 19,
+      "last_7d": 19,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 1,
@@ -54,9 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/OpenRSI-Foundation/physics-commons/issues/4350",
-        "https://github.com/Adjoint-uk/chromadose/issues/122",
-        "https://github.com/WeAreFoolish/ORDAXIS_2/issues/2"
+        "https://github.com/smefa/emhass-ha-companion/issues/72",
+        "https://github.com/hirokazumiyaji/flare/issues/556",
+        "https://github.com/BAJAMIL/ideas/issues/61",
+        "https://github.com/tidwall/gjson/issues/418",
+        "https://github.com/rahulkwrites-eng/dem03_web_app_test_report/issues/44"
       ]
     },
     "workflow_reliability": {
@@ -72,22 +74,16 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 3,
-      "last_7d": 3,
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/KettuAI/Kettu/issues/8130",
-        "https://github.com/jaw9c/awesome-remote-mcp-servers/issues/4673",
-        "https://github.com/TelegramMessenger/Dictator/issues/611"
-      ]
+      "sources": [],
+      "evidence": []
     }
   },
   "external_messages_sent": 0,
