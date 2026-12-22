@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-22T07:21:41.627521+00:00",
+  "timestamp": "2026-12-22T19:04:01.412236+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,15 +18,15 @@
       "errors": []
     }
   },
-  "unique_signals": 33,
+  "unique_signals": 30,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 22,
-      "last_7d": 21,
+      "sample_count_30d": 24,
+      "last_7d": 23,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 10,
-      "purchase_language_count": 0,
+      "engagement_sum": 18,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
@@ -34,31 +34,31 @@
         "hackernews"
       ],
       "evidence": [
+        "https://github.com/vercel/ai/issues/26661",
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/Rakurai/optimus/issues/283",
-        "https://github.com/nxtlvlyt/b-line/issues/91",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/ljcl/intervals-mcp/issues/631"
+        "https://github.com/Heretek-AI/opencode-teamwork-v2/issues/486",
+        "https://github.com/pijalu/got/issues/187"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 9,
-      "last_7d": 9,
+      "sample_count_30d": 5,
+      "last_7d": 5,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
-      "purchase_language_count": 0,
+      "engagement_sum": 0,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/kumarvvin/RideGuru/issues/116",
-        "https://github.com/sidhpurwala-huzaifa/mcp-security-scanner/issues/43",
-        "https://github.com/sidhpurwala-huzaifa/mcp-security-scanner/issues/31",
-        "https://github.com/eyupcodes/AgentBench/issues/95",
-        "https://github.com/matrixorigin/matrixone/issues/35599"
+        "https://github.com/TusharSariya/aws-account-infra/issues/427",
+        "https://github.com/Dantama022/stellar-sdk-example-hub/issues/790",
+        "https://github.com/Dantama022/stellar-sdk-example-hub/issues/789",
+        "https://github.com/hasibulhassan650-dev/mm-dashboard/issues/99",
+        "https://github.com/samyak1hub/UrbanTwinAI/issues/206"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 5,
-      "last_7d": 5,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,11 +86,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/lgtm-hq/ai-skills/issues/776",
-        "https://github.com/lgtm-hq/ai-skills/issues/779",
-        "https://github.com/lgtm-hq/ai-skills/issues/777",
-        "https://github.com/lgtm-hq/ai-skills/issues/775",
-        "https://github.com/Urcra/silt/issues/1158"
+        "https://github.com/wrossmorrow/interactive-coding-kubernetes/issues/819",
+        "https://github.com/Ezbyname/ez-miclink/issues/100"
       ]
     }
   },
