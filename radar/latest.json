@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-23T07:20:46.472544+00:00",
+  "timestamp": "2026-12-23T19:03:22.558972+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 19,
+  "unique_signals": 25,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 10,
-      "last_7d": 9,
+      "sample_count_30d": 16,
+      "last_7d": 15,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 17,
+      "engagement_sum": 23,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,35 +35,15 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
+        "https://github.com/MattBaldwin/forest-chihuahuas-hollowman/issues/230",
+        "https://github.com/Priyanshu-byte-coder/devtrack/issues/5279",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/SiddharthMuramkar/introspect/issues/23",
-        "https://github.com/ChrisW09/Python-for-AI-Driven-Automation/issues/49",
-        "https://github.com/selveapps/grace-expo/issues/136"
+        "https://github.com/ML4SCI/DeepLense-AI-Scientist/issues/848"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 7,
-      "last_7d": 7,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 7,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/ivankaijuntse/agent-board/issues/326",
-        "https://github.com/ivankaijuntse/agent-board/issues/318",
-        "https://github.com/open-energy-transition/open-tyndp/issues/1314",
-        "https://github.com/Kanishk234/protocol-emulator-asic/issues/8",
-        "https://github.com/rollychop/kinetry/issues/1"
-      ]
-    },
-    "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 8,
+      "last_7d": 8,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -74,8 +54,24 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Joekingshing/better_english/issues/15"
+        "https://github.com/redeemed-sis/genrt/issues/41",
+        "https://github.com/atomantic/PortOS/issues/25722",
+        "https://github.com/atomantic/PortOS/issues/25721",
+        "https://github.com/atomantic/PortOS/issues/25720",
+        "https://github.com/atomantic/PortOS/issues/25719"
       ]
+    },
+    "workflow_reliability": {
+      "sample_count_30d": 0,
+      "last_7d": 0,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
+      "purchase_language_count": 0,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [],
+      "evidence": []
     },
     "service_discovery": {
       "sample_count_30d": 1,
@@ -90,7 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/bitrouter/bitrouter/issues/1162"
+        "https://github.com/getwinharris/bapXphp/issues/222"
       ]
     }
   },
