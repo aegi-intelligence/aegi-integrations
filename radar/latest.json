@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-24T07:20:37.495409+00:00",
+  "timestamp": "2026-12-24T18:58:31.397442+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 22,
+  "unique_signals": 26,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 16,
-      "last_7d": 15,
+      "sample_count_30d": 18,
+      "last_7d": 17,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 27,
+      "engagement_sum": 19,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/SHUKE-LABS/NewWords.Api/issues/98",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/drdray1/ex_openai/issues/3",
-        "https://github.com/drdray1/ex_openai/issues/2"
+        "https://github.com/Bedder12/LinearAi/issues/43",
+        "https://github.com/deepikagandla74/ai-campus-placement-agent/issues/2791",
+        "https://github.com/dictyBase/rhizome/issues/14"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 5,
-      "last_7d": 5,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 7,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/yrathbone/creating-tomorrow-app/issues/556",
-        "https://github.com/yrathbone/creating-tomorrow-app/issues/554",
-        "https://github.com/huliye24/emergenzix/issues/120",
-        "https://github.com/VanillaIceCube/agent-hub/issues/108",
-        "https://github.com/ralferlebach/moodle-mod_vimigallery/issues/14"
+        "https://github.com/chhavikant03/Civic-Connect/issues/589",
+        "https://github.com/Bedder12/LinearAi/issues/44",
+        "https://github.com/solana-foundation/surfpool/issues/1059",
+        "https://github.com/xberg-io/xberg/issues/5090",
+        "https://github.com/AdiBad/fermented_foods/issues/3"
       ]
     },
     "workflow_reliability": {
@@ -86,7 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/jazzenchen/agent-hud-open/issues/333"
+        "https://github.com/eProsima/Micro-XRCE-DDS-Agent/issues/440"
       ]
     }
   },
