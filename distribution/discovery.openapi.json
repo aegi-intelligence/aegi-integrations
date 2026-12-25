@@ -1,0 +1,83 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AEGI — Read-only service discovery",
+    "version": "1.0.0",
+    "description": "Find candidate AEGI validation services. Discovery is free; it does not validate customer data, authorize execution, sign payments or perform settlement. Use English capability keywords."
+  },
+  "servers": [
+    {
+      "url": "https://aegi-integrations.malglaivecyril.workers.dev"
+    }
+  ],
+  "paths": {
+    "/discover": {
+      "post": {
+        "operationId": "discoverAegiValidation",
+        "summary": "Find a candidate validation service (free discovery only)",
+        "description": "Send a short English capability query, not actual customer records, transaction identifiers, credentials or other sensitive data. Results are proposals only. To purchase validation separately, use an approved x402 or Apify client with a spending policy.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "description": "Short English capability query, e.g. JSON validation duplicate IDs"
+                  },
+                  "records": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000000
+                  },
+                  "max_cost_usd": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "protocols": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "example": {
+                "query": "JSON validation duplicate IDs",
+                "records": 1,
+                "max_cost_usd": 0.01
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Candidate capabilities only; not a verification verdict or authorization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "413": {
+            "description": "Request too large"
+          }
+        }
+      }
+    }
+  }
+}
