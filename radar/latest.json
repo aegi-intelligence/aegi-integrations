@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-25T07:21:05.714513+00:00",
+  "timestamp": "2026-12-25T18:56:59.623889+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,15 +18,15 @@
       "errors": []
     }
   },
-  "unique_signals": 24,
+  "unique_signals": 26,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 19,
-      "last_7d": 18,
+      "sample_count_30d": 15,
+      "last_7d": 15,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 20,
-      "purchase_language_count": 1,
+      "engagement_sum": 18,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
@@ -34,19 +34,19 @@
         "hackernews"
       ],
       "evidence": [
-        "https://github.com/epythonlab2/Marketly/issues/42",
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/maximhq/bifrost/issues/11683",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/learnerforge/OPP-Track/issues/16"
+        "https://github.com/Grant-K/Icarus-Extension-for-Vortex/issues/1",
+        "https://github.com/molylab/moly/issues/45",
+        "https://github.com/humoge7502/q-trust/issues/296"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 10,
+      "last_7d": 10,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,10 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/AgentOSS-org/tapekeep/issues/45",
-        "https://github.com/Stevenpolak/zaagstaat/issues/31",
-        "https://github.com/mols3131d/hive/issues/201",
-        "https://github.com/learnerforge/OPP-Track/issues/19"
+        "https://github.com/Adityashandilya555/retail_expansion_platform/issues/643",
+        "https://github.com/molylab/moly/issues/45",
+        "https://github.com/telicoscience/rest-api-flask/issues/13",
+        "https://github.com/ulikoehler/RAGnarok/issues/37",
+        "https://github.com/MPCoreDeveloper/SharpCoreDB/issues/928"
       ]
     },
     "workflow_reliability": {
@@ -77,7 +78,7 @@
       "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -85,8 +86,8 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/BestNathan/nession/issues/5700",
-        "https://github.com/Rosemary1812/Jelli/issues/227"
+        "https://github.com/OlivierLB/Galeata/issues/153",
+        "https://github.com/OlivierLB/Galeata/issues/137"
       ]
     }
   },
