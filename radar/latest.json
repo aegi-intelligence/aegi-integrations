@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-25T18:56:59.623889+00:00",
+  "timestamp": "2026-12-26T07:09:49.954640+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 26,
+  "unique_signals": 28,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 15,
-      "last_7d": 15,
+      "sample_count_30d": 17,
+      "last_7d": 17,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 18,
+      "engagement_sum": 22,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
+        "https://github.com/can1357/oh-my-pi/issues/24499",
+        "https://github.com/zongwave/sglang/issues/6",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/Grant-K/Icarus-Extension-for-Vortex/issues/1",
-        "https://github.com/molylab/moly/issues/45",
-        "https://github.com/humoge7502/q-trust/issues/296"
+        "https://github.com/anhluongtuan1991-ops/LocalAIOps-Qwen4-Harness2/issues/6"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 10,
-      "last_7d": 10,
+      "sample_count_30d": 8,
+      "last_7d": 8,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 4,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Adityashandilya555/retail_expansion_platform/issues/643",
-        "https://github.com/molylab/moly/issues/45",
-        "https://github.com/telicoscience/rest-api-flask/issues/13",
-        "https://github.com/ulikoehler/RAGnarok/issues/37",
-        "https://github.com/MPCoreDeveloper/SharpCoreDB/issues/928"
+        "https://github.com/Niko1221/Strata/issues/11744",
+        "https://github.com/ineptalchemist/chatmo/issues/133",
+        "https://github.com/siyuan-note/siyuan/issues/22293",
+        "https://github.com/zalmb8/home-bar/issues/227",
+        "https://github.com/zalmb8/home-bar/issues/226"
       ]
     },
     "workflow_reliability": {
@@ -74,20 +74,21 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 0,
+      "engagement_sum": 1,
+      "purchase_language_count": 1,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/OlivierLB/Galeata/issues/153",
-        "https://github.com/OlivierLB/Galeata/issues/137"
+        "https://github.com/Leo-Zh9/compair/issues/338",
+        "https://github.com/digitopvn/clarkcant/issues/1204",
+        "https://github.com/seyal-org/seyal/issues/681"
       ]
     }
   },
