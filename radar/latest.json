@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-27T07:08:02.855033+00:00",
+  "timestamp": "2026-12-27T18:55:04.045498+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 24,
+  "unique_signals": 31,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 16,
-      "last_7d": 16,
+      "sample_count_30d": 21,
+      "last_7d": 21,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 21,
+      "engagement_sum": 19,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/saulpatinojr/Proj-Code_Conductor/issues/342",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/hardkoded/e2e-dotnet/issues/4634",
-        "https://github.com/yoichiozaki/chronograph/issues/559"
+        "https://github.com/langchain4j/langchain4j/issues/7793",
+        "https://github.com/TheLiquorPriest/RPHarness/issues/62",
+        "https://github.com/QwenLM/qwen-code/issues/22798"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 8,
-      "last_7d": 8,
+      "sample_count_30d": 9,
+      "last_7d": 9,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 4,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Takazudo/zudo-pcb-gen/issues/20",
-        "https://github.com/vanshika114/vault/issues/3",
-        "https://github.com/blackpenguin-labs/Iceshelf-Capture/issues/75",
-        "https://github.com/Afthen/bsme-reviewer/issues/920",
-        "https://github.com/cyanheads/nhtsa-vehicle-safety-mcp-server/issues/83"
+        "https://github.com/nurockplayer/tachiko-work/issues/1428",
+        "https://github.com/atomantic/MortalLoom/issues/243",
+        "https://github.com/atomantic/MortalLoom/issues/242",
+        "https://github.com/atomantic/MortalLoom/issues/241",
+        "https://github.com/atomantic/MortalLoom/issues/240"
       ]
     },
     "workflow_reliability": {
@@ -74,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -86,8 +86,7 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/mieweb/matrix-chat-server/issues/27",
-        "https://github.com/progressEdd/shippEdd/issues/163"
+        "https://github.com/TensorBlock/awesome-mcp-servers/issues/13104"
       ]
     }
   },
