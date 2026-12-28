@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-28T07:40:53.931390+00:00",
+  "timestamp": "2026-12-28T19:01:45.804529+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 24,
+  "unique_signals": 21,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 13,
-      "last_7d": 13,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 19,
+      "sample_count_30d": 17,
+      "last_7d": 16,
+      "previous_7d": 1,
+      "sample_change_pct": 1500.0,
+      "engagement_sum": 18,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -36,17 +36,36 @@
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/CorentinLumineau/blackhole/issues/3879",
-        "https://github.com/agentic-os-org/ANOLISA/issues/17457",
-        "https://github.com/SamehDheir/taboor/issues/15"
+        "https://github.com/yaakovtayeb/ViMax/issues/6",
+        "https://github.com/Data-Science-Link/software_factory_template/issues/364",
+        "https://github.com/lastdomovoi/bestcut/issues/22"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 7,
-      "last_7d": 7,
+      "sample_count_30d": 4,
+      "last_7d": 4,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
+      "purchase_language_count": 1,
+      "confirmed_purchase_intent": null,
+      "competitor_saturation": null,
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/Broville/workbench/issues/1",
+        "https://github.com/jinzhezenggroup/generativeqc/issues/4035",
+        "https://github.com/merickvaughn/lifting-logbook/issues/3227",
+        "https://github.com/onkardongare/Smart_Climate_Engine/issues/78"
+      ]
+    },
+    "workflow_reliability": {
+      "sample_count_30d": 1,
+      "last_7d": 1,
+      "previous_7d": 0,
+      "sample_change_pct": null,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,14 +73,10 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/CNJ-Devs/ofidd/issues/78",
-        "https://github.com/SamehDheir/taboor/issues/15",
-        "https://github.com/Astraive/Solace/issues/806",
-        "https://github.com/Astraive/Solace/issues/790",
-        "https://github.com/Astraive/Solace/issues/740"
+        "https://github.com/BabsyIT/Babsy-SSH-Key-Managment/issues/1634"
       ]
     },
-    "workflow_reliability": {
+    "service_discovery": {
       "sample_count_30d": 0,
       "last_7d": 0,
       "previous_7d": 0,
@@ -72,26 +87,6 @@
       "competitor_saturation": null,
       "sources": [],
       "evidence": []
-    },
-    "service_discovery": {
-      "sample_count_30d": 6,
-      "last_7d": 6,
-      "previous_7d": 0,
-      "sample_change_pct": null,
-      "engagement_sum": 2,
-      "purchase_language_count": 0,
-      "confirmed_purchase_intent": null,
-      "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/h55n/nimmee/issues/116",
-        "https://github.com/WenyuChiou/awesome-agentic-ai-zh/issues/530",
-        "https://github.com/jnMetaCode/superpowers-zh/issues/142",
-        "https://github.com/Astraive/Solace/issues/648",
-        "https://github.com/openbot-hub/openbot/issues/43262"
-      ]
     }
   },
   "external_messages_sent": 0,
