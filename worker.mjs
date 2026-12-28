@@ -39,7 +39,7 @@ const purchaseInstructions=env=>{
  next_step:available?"Use direct_x402 with an x402-capable client; no AEGI or Apify account required. Obtain unsigned terms and authorize the exact payment before signing. Use Apify only as an alternative before payment starts.":"Direct Mainnet x402 is unavailable; Apify is the authenticated alternative."};
 };
 const publicDiscoveryPaths=new Set([BEACON_PATH,"/","/health","/catalog","/discover","/match","/execute","/openapi.json","/llms.txt","/robots.txt","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/.well-known/agent-card.json","/.well-known/agent.json"]);
-const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Accept","Access-Control-Max-Age":"600"};
+const publicCorsHeaders={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, HEAD, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Accept","Access-Control-Max-Age":"600"};
 function publicDiscoveryCors(response){const headers=new Headers(response.headers);for(const [k,v] of Object.entries(publicCorsHeaders))headers.set(k,v);return new Response(response.body,{status:response.status,statusText:response.statusText,headers});}
 const describeServices=(env)=>[
  ...catalog.map(s=>({...s,search_tags:[...searchTags.json,...searchTags.apify],paid_execution:paidExecution,direct_x402:merchantAvailable(env)?directValidation:null})),...(merchantAvailable(env)?[{...cryptoService,search_tags:searchTags.transfer},{...directService,search_tags:searchTags.json}]:[]),...pilotOffers.filter(o=>pilotEnabled(env,o.path)).map(o=>({
@@ -266,10 +266,12 @@ async function handle(req,env={}){
  if(req.method==="GET"&&path==="/robots.txt")return new Response("User-agent: *\nAllow: /\nDisallow: /private\nDisallow: /register\n",{headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"public, max-age=3600"}});
  if(req.method==="GET"&&path==="/health")return reply({status:"ok",version:"0.4.8",scope:"public-read-only"});
  if(req.method==="GET"&&(path==="/"||path==="/.well-known/aegi-discovery.json"))return reply({name:"AEGI Discovery",version:"0.4.8",openapi:"/openapi.json",mcp:"/mcp",beacon:BEACON_URL,experimental:true,operations:{catalog:"GET /catalog",discover:"POST /discover",match:"POST /match",register:"disabled",paid_execution:"GET /execute",direct_validation:"POST /validate-json",transfer_verification:"POST /verify-transfer",x402_manifest:"GET /.well-known/x402.json",a2a_agent_card:"GET /.well-known/agent-card.json",a2a_legacy_card:"GET /.well-known/agent.json",agent_guide:"GET /llms.txt",stripe_b2b:stripeOffer,workflow_guard:workflowOffer,...(env?.AEGI_ENABLE_FIRST_CONTACT_VRP==="1"?{first_contact_vrp:{url:"/vrp/first-contact",mcp:"/vrp/mcp",a2a:"/vrp/a2a",agent_card:"/vrp/.well-known/agent-card.json",passport:"/vrp/passport/create",semantic_version:"vrp-sem/1.0",free_first_contact:true,payment_authorized:false,execution_authorized:false}}:{}),...(env.AEGI_ENABLE_MAINNET_SETTLEMENT==="1"&&env.AEGI_ENABLE_MPP==="1"&&env.AEGI_ENABLE_MPP_MAINNET==="1"&&typeof env.MPP_SECRET_KEY==="string"&&new TextEncoder().encode(env.MPP_SECRET_KEY).length>=32&&/^0x[0-9a-f]{40}$/i.test(env.AEGI_PROD_RECIPIENT??"")&&!/^0x0{40}$/i.test(env.AEGI_PROD_RECIPIENT)?{native_mpp_validation:{url:"https://aegi-integrations.malglaivecyril.workers.dev/validate-json-mpp",method:"POST",protocol:"MPP",payment_method:"evm/charge",network:"eip155:8453",price_usdc:"0.01",status:"mainnet_pilot",idempotency:"Reuse a private random 32-byte lowercase hex Idempotency-Key for the same operation across protocols. Reconcile uncertain payments before retrying.",execution_authorized:false}}:{})},verified:false,automatic_payments:false,payment_requires_authorization:true});
- if(req.method==="GET"&&path==="/openapi.json")return reply(merchantOpenApi(openapi,env));
+ const isGetOrHead=req.method==="GET"||req.method==="HEAD";
+ const headOrGet=response=>{if(req.method!=="HEAD")return response;response.body?.cancel();return new Response(null,{status:response.status,statusText:response.statusText,headers:response.headers});};
+ if(isGetOrHead&&path==="/openapi.json")return headOrGet(reply(merchantOpenApi(openapi,env)));
  if(path==="/.well-known/x402")return merchantManifest(req,env);
- if(req.method==="GET"&&path==="/llms.txt")return merchantGuide(env);
- if(req.method==="GET"&&path==="/catalog")return reply({services:describeServices(env)});
+ if(isGetOrHead&&path==="/llms.txt")return headOrGet(merchantGuide(env));
+ if(isGetOrHead&&path==="/catalog")return headOrGet(reply({services:describeServices(env)}));
  if(path==="/register")return reply({error:"registration not enabled"},403);
  if(req.method!=="POST"||!["/discover","/match"].includes(path))return reply({error:"unknown route"},404);
  try{
@@ -337,7 +339,7 @@ export default {async fetch(req,env){
  const response=path==="/.well-known/x402.json"?await x402Manifest(req,env):await handle(req,env);
  const routes=[BEACON_PATH,"/","/health","/catalog","/.well-known/aegi-discovery.json","/.well-known/x402.json","/.well-known/x402","/llms.txt","/openapi.json","/discover","/match","/register","/mcp","/dashboard","/radar-data","/market-data","/multimarket-data","/execute"];
  console.log(JSON.stringify({event:"discovery_request",route:routes.includes(path)?path:"other",
- method:["GET","POST","OPTIONS"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
+ method:["GET","HEAD","POST","OPTIONS"].includes(req.method)?req.method:"other",status:response.status,...qualifyBuyer(req)}));
  return publicDiscoveryPaths.has(path)?publicDiscoveryCors(response):response;
 }};
 
