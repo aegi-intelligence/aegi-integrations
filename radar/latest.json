@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-27T18:55:04.045498+00:00",
+  "timestamp": "2026-12-28T07:40:53.931390+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,11 +18,11 @@
       "errors": []
     }
   },
-  "unique_signals": 31,
+  "unique_signals": 24,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 21,
-      "last_7d": 21,
+      "sample_count_30d": 13,
+      "last_7d": 13,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 19,
@@ -36,17 +36,17 @@
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/langchain4j/langchain4j/issues/7793",
-        "https://github.com/TheLiquorPriest/RPHarness/issues/62",
-        "https://github.com/QwenLM/qwen-code/issues/22798"
+        "https://github.com/CorentinLumineau/blackhole/issues/3879",
+        "https://github.com/agentic-os-org/ANOLISA/issues/17457",
+        "https://github.com/SamehDheir/taboor/issues/15"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 9,
-      "last_7d": 9,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 4,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/nurockplayer/tachiko-work/issues/1428",
-        "https://github.com/atomantic/MortalLoom/issues/243",
-        "https://github.com/atomantic/MortalLoom/issues/242",
-        "https://github.com/atomantic/MortalLoom/issues/241",
-        "https://github.com/atomantic/MortalLoom/issues/240"
+        "https://github.com/CNJ-Devs/ofidd/issues/78",
+        "https://github.com/SamehDheir/taboor/issues/15",
+        "https://github.com/Astraive/Solace/issues/806",
+        "https://github.com/Astraive/Solace/issues/790",
+        "https://github.com/Astraive/Solace/issues/740"
       ]
     },
     "workflow_reliability": {
@@ -74,8 +74,8 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 6,
+      "last_7d": 6,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 2,
@@ -86,7 +86,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/TensorBlock/awesome-mcp-servers/issues/13104"
+        "https://github.com/h55n/nimmee/issues/116",
+        "https://github.com/WenyuChiou/awesome-agentic-ai-zh/issues/530",
+        "https://github.com/jnMetaCode/superpowers-zh/issues/142",
+        "https://github.com/Astraive/Solace/issues/648",
+        "https://github.com/openbot-hub/openbot/issues/43262"
       ]
     }
   },
