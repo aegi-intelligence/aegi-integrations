@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-28T19:01:45.804529+00:00",
+  "timestamp": "2026-12-29T07:32:27.136955+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 21,
+  "unique_signals": 32,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 17,
-      "last_7d": 16,
-      "previous_7d": 1,
-      "sample_change_pct": 1500.0,
-      "engagement_sum": 18,
+      "sample_count_30d": 15,
+      "last_7d": 13,
+      "previous_7d": 2,
+      "sample_change_pct": 550.0,
+      "engagement_sum": 24,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,29 +35,30 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
+        "https://github.com/HiggsBoson97/blazingtable/issues/52",
+        "https://github.com/agno-agi/agno/issues/12732",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/yaakovtayeb/ViMax/issues/6",
-        "https://github.com/Data-Science-Link/software_factory_template/issues/364",
-        "https://github.com/lastdomovoi/bestcut/issues/22"
+        "https://github.com/openclaw/openclaw/issues/235438"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 14,
+      "last_7d": 14,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
-      "purchase_language_count": 1,
+      "engagement_sum": 3,
+      "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
       "sources": [
         "github"
       ],
       "evidence": [
-        "https://github.com/Broville/workbench/issues/1",
-        "https://github.com/jinzhezenggroup/generativeqc/issues/4035",
-        "https://github.com/merickvaughn/lifting-logbook/issues/3227",
-        "https://github.com/onkardongare/Smart_Climate_Engine/issues/78"
+        "https://github.com/quicksilver-ai/quicksilver/issues/2146",
+        "https://github.com/w3c/did/issues/949",
+        "https://github.com/Digitalvps-Ir/Digithrone/issues/30",
+        "https://github.com/geek-fun/AnyTerm/issues/72",
+        "https://github.com/lcy200104-ux/CVE/issues/4"
       ]
     },
     "workflow_reliability": {
@@ -65,7 +66,7 @@
       "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -73,20 +74,26 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/BabsyIT/Babsy-SSH-Key-Managment/issues/1634"
+        "https://github.com/Constantine3/rjaq/issues/571"
       ]
     },
     "service_discovery": {
-      "sample_count_30d": 0,
-      "last_7d": 0,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
-      "purchase_language_count": 0,
+      "purchase_language_count": 3,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [],
-      "evidence": []
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/joseluiscv/Artificial-Philosophy-and-The-Custodians/issues/9",
+        "https://github.com/joseluiscv/Artificial-Philosophy-and-The-Custodians/issues/8",
+        "https://github.com/joseluiscv/Artificial-Philosophy-and-The-Custodians/issues/7"
+      ]
     }
   },
   "external_messages_sent": 0,
