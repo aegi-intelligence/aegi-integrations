@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-30T07:21:04.309439+00:00",
+  "timestamp": "2026-12-30T19:01:51.066968+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 19,
+  "unique_signals": 33,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 16,
-      "last_7d": 14,
+      "sample_count_30d": 22,
+      "last_7d": 20,
       "previous_7d": 2,
-      "sample_change_pct": 600.0,
-      "engagement_sum": 19,
+      "sample_change_pct": 900.0,
+      "engagement_sum": 21,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
+        "https://github.com/2AMLogic/gf180-sram/issues/1688",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/openJiuwen-ai/sciencediscovery/issues/3162",
-        "https://github.com/GauravKarakoti/SecureFlow/issues/3391",
-        "https://github.com/sean-reid/relay/issues/597"
+        "https://github.com/Crossbill-App/crossbill-web/issues/1552",
+        "https://github.com/agentevals-dev/evaluators/issues/20"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 2,
-      "last_7d": 2,
+      "sample_count_30d": 7,
+      "last_7d": 7,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,8 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/JSYoo5B/ceph-testcontainers-go/issues/2053",
-        "https://github.com/OsulivanAB/SpectrumFederation/issues/516"
+        "https://github.com/JeffBSystems/bosvoro-garage/issues/142",
+        "https://github.com/glencornell/target-tracker/issues/19",
+        "https://github.com/innasolp/TranslateToNotes/issues/7",
+        "https://github.com/snowykr/parang/issues/490",
+        "https://github.com/open-energy-transition/open-tyndp/issues/1334"
       ]
     },
     "workflow_reliability": {
@@ -71,11 +74,11 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 4,
+      "last_7d": 4,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 0,
+      "engagement_sum": 2,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -83,7 +86,10 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/MasirJafri1/AI-Chatbots-and-Agents/issues/39"
+        "https://github.com/bhomaidan1990/akho-backend/issues/29",
+        "https://github.com/piperswe/homebox-slop/issues/1615",
+        "https://github.com/Axel-DaMage/joidy/issues/2553",
+        "https://github.com/microsoft/fluentui/issues/37640"
       ]
     }
   },
