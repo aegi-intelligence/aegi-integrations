@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-30T13:45:43.450959+00:00",
+  "timestamp": "2026-12-30T19:38:49.200903+00:00",
   "coverage": {
     "jobbi": {
       "status": "ok",
-      "rows_examined": 565,
+      "rows_examined": 670,
       "matches": 1
     },
     "goatmarket": {
