@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-31T07:24:37.762749+00:00",
+  "timestamp": "2026-12-31T18:57:23.804264+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 32,
+  "unique_signals": 33,
   "topics": {
     "json_structure": {
       "sample_count_30d": 20,
       "last_7d": 18,
       "previous_7d": 2,
       "sample_change_pct": 800.0,
-      "engagement_sum": 22,
+      "engagement_sum": 19,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/OWASP/DockSec/issues/676",
-        "https://github.com/sYnVerse/sYnX/issues/635",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/agentic-os-org/ANOLISA/issues/19320"
+        "https://github.com/gpt4free/g4f.dev/issues/269",
+        "https://github.com/evloghq/evlog/issues/1485",
+        "https://github.com/lIlIIlIll/llm4cj/issues/72"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 12,
-      "last_7d": 12,
+      "sample_count_30d": 10,
+      "last_7d": 10,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 1,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,36 +54,45 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/Bhuvanchandram/personal-expense-tracker/issues/9",
-        "https://github.com/Marcoby-Dev-Ops/OpenReady/issues/13",
-        "https://github.com/Marcoby-Dev-Ops/OpenReady/issues/4",
-        "https://github.com/arrrrny/zuraffa_flutter/issues/220",
-        "https://github.com/sat-06/PaperMindAI/issues/57"
+        "https://github.com/Raizeo/RelayGrid/issues/123",
+        "https://github.com/affinidi/affinidi-trust-registry-rs/issues/366",
+        "https://github.com/opsmill/infrahub-demo-dc/issues/139",
+        "https://github.com/arrrrny/zuraffa_flutter/issues/240",
+        "https://github.com/JSYoo5B/ceph-testcontainers-go/issues/2163"
       ]
     },
     "workflow_reliability": {
-      "sample_count_30d": 0,
-      "last_7d": 0,
+      "sample_count_30d": 1,
+      "last_7d": 1,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [],
-      "evidence": []
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/muhammadayanproff-lab/free-ai-agent-workflow/issues/55"
+      ]
     },
     "service_discovery": {
-      "sample_count_30d": 0,
-      "last_7d": 0,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [],
-      "evidence": []
+      "sources": [
+        "github"
+      ],
+      "evidence": [
+        "https://github.com/bestagentkits/agentkit-mcp/issues/574",
+        "https://github.com/Ezbyname/ez-miclink/issues/103"
+      ]
     }
   },
   "external_messages_sent": 0,
