@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2026-12-30T19:01:51.066968+00:00",
+  "timestamp": "2026-12-31T07:24:37.762749+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 33,
+  "unique_signals": 32,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 22,
-      "last_7d": 20,
+      "sample_count_30d": 20,
+      "last_7d": 18,
       "previous_7d": 2,
-      "sample_change_pct": 900.0,
-      "engagement_sum": 21,
+      "sample_change_pct": 800.0,
+      "engagement_sum": 22,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -35,18 +35,18 @@
       ],
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
-        "https://github.com/2AMLogic/gf180-sram/issues/1688",
+        "https://github.com/OWASP/DockSec/issues/676",
+        "https://github.com/sYnVerse/sYnX/issues/635",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/Crossbill-App/crossbill-web/issues/1552",
-        "https://github.com/agentevals-dev/evaluators/issues/20"
+        "https://github.com/agentic-os-org/ANOLISA/issues/19320"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 7,
-      "last_7d": 7,
+      "sample_count_30d": 12,
+      "last_7d": 12,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 1,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,11 +54,11 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/JeffBSystems/bosvoro-garage/issues/142",
-        "https://github.com/glencornell/target-tracker/issues/19",
-        "https://github.com/innasolp/TranslateToNotes/issues/7",
-        "https://github.com/snowykr/parang/issues/490",
-        "https://github.com/open-energy-transition/open-tyndp/issues/1334"
+        "https://github.com/Bhuvanchandram/personal-expense-tracker/issues/9",
+        "https://github.com/Marcoby-Dev-Ops/OpenReady/issues/13",
+        "https://github.com/Marcoby-Dev-Ops/OpenReady/issues/4",
+        "https://github.com/arrrrny/zuraffa_flutter/issues/220",
+        "https://github.com/sat-06/PaperMindAI/issues/57"
       ]
     },
     "workflow_reliability": {
@@ -74,23 +74,16 @@
       "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/bhomaidan1990/akho-backend/issues/29",
-        "https://github.com/piperswe/homebox-slop/issues/1615",
-        "https://github.com/Axel-DaMage/joidy/issues/2553",
-        "https://github.com/microsoft/fluentui/issues/37640"
-      ]
+      "sources": [],
+      "evidence": []
     }
   },
   "external_messages_sent": 0,
