@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "timestamp": "2027-01-01T07:26:22.320582+00:00",
+  "timestamp": "2027-01-01T18:58:07.321428+00:00",
   "coverage": {
     "github": {
       "successful_queries": 4,
@@ -18,14 +18,14 @@
       "errors": []
     }
   },
-  "unique_signals": 29,
+  "unique_signals": 24,
   "topics": {
     "json_structure": {
-      "sample_count_30d": 15,
-      "last_7d": 13,
+      "sample_count_30d": 20,
+      "last_7d": 18,
       "previous_7d": 2,
-      "sample_change_pct": 550.0,
-      "engagement_sum": 20,
+      "sample_change_pct": 800.0,
+      "engagement_sum": 18,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -36,17 +36,17 @@
       "evidence": [
         "https://news.ycombinator.com/item?id=51000342",
         "https://news.ycombinator.com/item?id=50994974",
-        "https://github.com/shovon/ai-patterns/issues/411",
-        "https://github.com/woozyrabbit123/megacook/issues/298",
-        "https://github.com/shovon/ai-patterns/issues/409"
+        "https://github.com/publishpress/publishpress-taxonomies/issues/3189",
+        "https://github.com/2AMLogic/sg13g2-comparator/issues/704",
+        "https://github.com/kunalmamgai/FORGE/issues/4"
       ]
     },
     "record_integrity": {
-      "sample_count_30d": 10,
-      "last_7d": 10,
+      "sample_count_30d": 2,
+      "last_7d": 2,
       "previous_7d": 0,
       "sample_change_pct": null,
-      "engagement_sum": 2,
+      "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
@@ -54,32 +54,25 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/moxml/canon-ts/issues/14",
-        "https://github.com/moxml/canon-py/issues/16",
-        "https://github.com/peterjokumsen/agent-skills/issues/44",
-        "https://github.com/moxml/conformance/issues/4",
-        "https://github.com/moxml/conformance/issues/1"
+        "https://github.com/Rsm710/Synthetic-Population-groupe1/issues/10",
+        "https://github.com/Monti1811/GarminDungeonCrawler/issues/35"
       ]
     },
     "workflow_reliability": {
-      "sample_count_30d": 1,
-      "last_7d": 1,
+      "sample_count_30d": 0,
+      "last_7d": 0,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
       "purchase_language_count": 0,
       "confirmed_purchase_intent": null,
       "competitor_saturation": null,
-      "sources": [
-        "github"
-      ],
-      "evidence": [
-        "https://github.com/fro-bot/.github/issues/4650"
-      ]
+      "sources": [],
+      "evidence": []
     },
     "service_discovery": {
-      "sample_count_30d": 4,
-      "last_7d": 4,
+      "sample_count_30d": 3,
+      "last_7d": 3,
       "previous_7d": 0,
       "sample_change_pct": null,
       "engagement_sum": 0,
@@ -90,10 +83,9 @@
         "github"
       ],
       "evidence": [
-        "https://github.com/kaleidl/kaleidl.github.io/issues/194",
-        "https://github.com/kaleidl/kaleidl.github.io/issues/193",
-        "https://github.com/s1yang0911-cloud/batchproof-agent-api/issues/1",
-        "https://github.com/Ardor-Cerebrum/acl/issues/59"
+        "https://github.com/openbot-hub/openbot/issues/47217",
+        "https://github.com/blecx/softwareFactoryVscode/issues/684",
+        "https://github.com/Ezbyname/ez-miclink/issues/104"
       ]
     }
   },
